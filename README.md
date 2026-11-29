@@ -1,5 +1,8 @@
 # Pixel Island
 
+**Version:** 0.0.1 (Beta)  
+**Status:** Public beta in development. Features and device compatibility may change.
+
 Pixel Island is an Android app that displays an interactive, Dynamic Island-style overlay near the device's front camera. It is built with Kotlin and Jetpack Compose.
 
 ## Current functionality
