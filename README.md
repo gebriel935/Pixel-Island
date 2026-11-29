@@ -1,36 +1,47 @@
-# Pixel Island (Google Pixel 9a • Android 17)
+# Pixel Island
 
-Natywna aplikacja Android napisana w **Kotlinie** oraz **Jetpack Compose**, tworząca interaktywną nakładkę systemową **Dynamic Island** wokół wycięcia przedniego aparatu na smartfonie **Google Pixel 9a** (z pełnym wsparciem dla Androida 17).
+Pixel Island is an Android app that displays an interactive, Dynamic Island-style overlay near the device's front camera. It is built with Kotlin and Jetpack Compose.
 
-## Główne funkcje
+## Current functionality
 
-1. **Prawdziwa nakładka systemowa (`WindowManager`)**:
-   - Działa jako usługa pierwszego planu (`ForegroundService` typu `specialUse`) z oknem `TYPE_APPLICATION_OVERLAY`.
-   - Obsługuje rysowanie w obszarze wycięcia ekranu (`LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS`) ze strefą martwą na fizyczny obiektyw kamery Pixel 9a.
-2. **Fizyka animacji rozszerzania i zwijania**:
-   - Płynne animacje sprężynowe (`spring`) z możliwością konfiguracji sprężystości w ustawieniach.
-   - Obsługa wielu trybów widoku: Czuwanie, Muzyka (Spotify / MediaSession), Timer, Ładowanie baterii, Słuchawki Bluetooth, Powiadomienia przychodzące oraz Pełny widok rozwinięty.
-3. **Integracja ze Spotify i MediaSession**:
-   - Automatyczne wykrywanie sesji Spotify (`com.spotify.music`) oraz innych odtwarzaczy (YouTube Music, Tidal, Apple Music).
-   - Wyświetlanie okładki albumu (`Bitmap` z `MediaMetadata`), tytułu, wykonawcy, paska postępu utworu oraz animowanego korektora graficznego (equalizera).
-   - Pełne sterowanie odtwarzaniem (Poprzedni, Play/Pauza, Następny) oraz szybkie otwieranie aplikacji Spotify po dotknięciu okładki.
-4. **Obsługa słuchawek Bluetooth**:
-   - Wykrywanie podłączenia i rozłączenia słuchawek Bluetooth (`ACTION_ACL_CONNECTED`, `ACTION_ACL_DISCONNECTED`, `ACTION_CONNECTION_STATE_CHANGED`) oraz odczyt poziomu baterii słuchawek (`ACTION_BATTERY_LEVEL_CHANGED`).
-   - Dedykowana animacja wyskakującego powiadomienia na wyspie z nazwą urządzenia i poziomem naładowania.
-5. **Powiadomienia systemowe na wyspie**:
-   - Przechwytywanie przychodzących powiadomień z komunikatorów i aplikacji przez `NotificationListenerService`.
-   - Prezentacja nadawcy, treści wiadomości i nazwy aplikacji na wyspie z opcją otwarcia (`PendingIntent`) lub odrzucenia.
-6. **Ładowanie i diagnostyka baterii**:
-   - Monitorowanie poziomu naładowania, statusu zasilania (AC / USB / Indukcyjne) oraz temperatury ogniwa.
-   - Automatyczna animacja na wyspie w momencie podłączenia ładowarki.
-7. **Wbudowany Timer**:
-   - Szybkie presety (1, 3, 5, 10, 15, 30 min), możliwość dodania `+1 min` bezpośrednio z wyspy, wstrzymywanie, wznawianie oraz wizualny alarm po zakończeniu odliczania.
-8. **Panel ustawień i personalizacji Premium**:
-   - Kalibracja wymiarów i pozycji X/Y co do 1 dp pod wycięcie aparatu w Pixelu 9a.
-   - Gotowe presety wymiarów, wybór kolorów akcentu (w tym Spotify Green i Pixel Bay Blue), przełączniki modułów oraz Centrum Testowe do natychmiastowej symulacji zdarzeń.
+- Interactive overlay powered by Android `WindowManager`.
+- Optional accessibility overlay layer for devices where the normal application overlay cannot receive the required touch interactions.
+- Media session information and playback controls for compatible media apps.
+- Album artwork, playback progress and animated audio visualizer.
+- Bluetooth audio connection status and battery information when the device exposes it.
+- Notification previews through Android's Notification Listener permission.
+- Battery and charging status.
+- Countdown timer with pause, resume and quick time extension.
+- Appearance settings, module toggles and a built-in feature test area.
 
-## Kompilacja przez GitHub Actions
+## Device compatibility
 
-Projekt zawiera gotowy workflow w pliku `.github/workflows/android.yml`. Po przesłaniu plików do repozytorium GitHub automatycznie buduje instalacyjny plik `app-debug.apk` i udostępnia go w sekcji **Actions -> Artifacts -> Pixel-Island-APK**.
+The project is being generalized beyond Google Pixel devices.
 
-> **Uwaga techniczna dot. SDK:** Aby zagwarantować deterministyczną kompilację na standardowych maszynach `ubuntu-latest` w GitHub Actions bez błędów brakujących pakietów preview, `compileSdk` i `targetSdk` są ustawione na stabilne API 35, przy jednoczesnym zachowaniu pełnej kompatybilności z uprawnieniami, usługami `specialUse` oraz odbiornikami `RECEIVER_EXPORTED` wymaganymi przez system **Android 17** na Google Pixel 9a.
+- Minimum Android version configured in Gradle: Android 10 (API 29).
+- Overlay positioning uses Android DisplayCutout geometry on Android 11 and newer when the system reports a top camera cutout.
+- Devices that do not expose usable cutout geometry retain a centered position and manual X/Y adjustments.
+- Manufacturer background restrictions and permission screens may differ between Samsung One UI, Xiaomi HyperOS, Motorola, OnePlus and other Android builds.
+
+**Testing status:** Google Pixel 9a is the current development device. Other manufacturers and foldable devices must be tested before they can be advertised as verified compatible.
+
+## Permissions
+
+Depending on the modules enabled, Pixel Island may request:
+- Display over other apps.
+- Notification access.
+- Bluetooth connection access.
+- Notification permission for its foreground-service notification.
+- Optional Accessibility service access for the alternate overlay layer.
+
+The Accessibility service configuration does not request access to window content and does not request gesture control. Users should enable it only if they understand why the app needs the alternate overlay layer.
+
+## Build with GitHub Actions
+
+Pushes to the `main` branch start the workflow at `.github/workflows/android.yml`. A successful workflow uploads a debug APK named `Pixel-Island-APK` under **Actions → Artifacts**.
+
+The current workflow produces a debug APK for testing. A public release still needs a separately configured release build, secure signing, privacy and store-policy review, and testing on representative devices.
+
+## Project status
+
+Pixel Island is under active development. Compatibility claims should be based on actual device testing, not only successful compilation.
