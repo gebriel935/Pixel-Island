@@ -67,6 +67,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -84,7 +85,7 @@ private enum class CollapsedPillMode {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun DynamicIslandOverlay() {
+fun DynamicIslandOverlay(onOverlaySizeChanged: () -> Unit = {}) {
     val context = LocalContext.current
     val view = LocalView.current
 
@@ -192,6 +193,7 @@ fun DynamicIslandOverlay() {
         modifier = Modifier
             .width(animatedWidth)
             .height(animatedHeight)
+            .onSizeChanged { onOverlaySizeChanged() }
             .clip(shape)
             .background(Color(0xFF050507))
             .border(appearance.borderWidthDp.dp, borderBrush, shape)

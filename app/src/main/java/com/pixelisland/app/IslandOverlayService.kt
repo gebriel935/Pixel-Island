@@ -46,10 +46,10 @@ import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 class IslandOverlayService : Service(),
@@ -70,6 +70,8 @@ class IslandOverlayService : Service(),
     private lateinit var windowManager: WindowManager
     private var audioManager: AudioManager? = null
     private var composeView: ComposeView? = null
+    private var isUsingAccessibilityLayer = false
+    private var layoutObserverJob: Job? = null
     private lateinit var layoutParams: WindowManager.LayoutParams
     private var isReceiverRegistered = false
     private var isAudioCallbackRegistered = false
@@ -186,7 +188,7 @@ class IslandOverlayService : Service(),
         registerSystemReceivers()
         registerBluetoothAudioCallback()
 
-        if (Settings.canDrawOverlays(this)) {
+        if (canCreateOverlayWindow()) {
             setupOverlayWindow()
             IslandStateRepository.setServiceRunning(true)
             IslandStateRepository.setUserServiceEnabled(this, true)
@@ -198,19 +200,24 @@ class IslandOverlayService : Service(),
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForegroundNotification()
-        if (!Settings.canDrawOverlays(this)) {
+        if (!canCreateOverlayWindow()) {
             IslandStateRepository.setServiceRunning(false)
+            removeCurrentOverlayView()
             stopSelf()
             return START_NOT_STICKY
         }
 
-        if (composeView == null) {
+        val accessibilityLayerAvailable = IslandAccessibilityService.activeInstance != null
+        if (composeView == null || isUsingAccessibilityLayer != accessibilityLayerAvailable) {
             setupOverlayWindow()
         }
         IslandStateRepository.setServiceRunning(true)
         IslandStateRepository.setUserServiceEnabled(this, true)
         return START_STICKY
     }
+
+    private fun canCreateOverlayWindow(): Boolean =
+        IslandAccessibilityService.activeInstance != null || Settings.canDrawOverlays(this)
 
     override fun onTimeout(startId: Int, fgsType: Int) {
         super.onTimeout(startId, fgsType)
@@ -432,19 +439,35 @@ class IslandOverlayService : Service(),
 
     @SuppressLint("ClickableViewAccessibility")
     private fun setupOverlayWindow() {
-        windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val accessibilityService = IslandAccessibilityService.activeInstance
+        val wantAccessibilityLayer = accessibilityService != null
+        if (composeView != null && isUsingAccessibilityLayer == wantAccessibilityLayer) return
+
+        removeCurrentOverlayView()
+        val targetContext: Context = accessibilityService ?: this
+        windowManager = targetContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        isUsingAccessibilityLayer = wantAccessibilityLayer
+
         val density = resources.displayMetrics.density
         val initialAppearance = IslandStateRepository.appearance.value
+        val windowType = if (wantAccessibilityLayer) {
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+        } else {
+            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+        }
+        val windowFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+            WindowManager.LayoutParams.FLAG_LAYOUT_INSET_DECOR or
+            WindowManager.LayoutParams.FLAG_SPLIT_TOUCH or
+            WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED
 
         layoutParams = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
-            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
+            windowType,
+            windowFlags,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
@@ -453,10 +476,12 @@ class IslandOverlayService : Service(),
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                fitInsetsTypes = 0
+                fitInsetsSides = 0
             }
         }
 
-        val view = ComposeView(this).apply {
+        val view = ComposeView(targetContext).apply {
             setViewTreeLifecycleOwner(this@IslandOverlayService)
             setViewTreeViewModelStoreOwner(this@IslandOverlayService)
             setViewTreeSavedStateRegistryOwner(this@IslandOverlayService)
@@ -471,38 +496,83 @@ class IslandOverlayService : Service(),
                 }
             }
             setContent {
-                DynamicIslandOverlay()
-            }
-        }
-
-        composeView = view
-        runCatching {
-            windowManager.addView(view, layoutParams)
-        }
-
-        // Aktualizuj parametry okna w WindowManager tylko wtedy, gdy faktycznie zmieni się pozycja X lub Y
-        serviceScope.launch {
-            IslandStateRepository.appearance
-                .map { it.offsetXDp to it.offsetYDp }
-                .distinctUntilChanged()
-                .collect { (offsetXDp, offsetYDp) ->
-                    val currentDensity = resources.displayMetrics.density
-                    layoutParams.x = (offsetXDp * currentDensity).toInt()
-                    layoutParams.y = (offsetYDp * currentDensity).toInt()
-                    composeView?.let { attachedView ->
-                        if (attachedView.isAttachedToWindow) {
-                            runCatching {
-                                windowManager.updateViewLayout(attachedView, layoutParams)
+                DynamicIslandOverlay(
+                    onOverlaySizeChanged = {
+                        post {
+                            if (isAttachedToWindow) {
+                                runCatching { windowManager.updateViewLayout(this, layoutParams) }
                             }
                         }
                     }
-                }
+                )
+            }
         }
+
+        try {
+            windowManager.addView(view, layoutParams)
+            composeView = view
+        } catch (_: Exception) {
+            if (wantAccessibilityLayer && Settings.canDrawOverlays(this)) {
+                windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+                isUsingAccessibilityLayer = false
+                layoutParams.type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                try {
+                    windowManager.addView(view, layoutParams)
+                    composeView = view
+                } catch (_: Exception) {
+                    IslandStateRepository.setAccessibilityOverlayReady(false)
+                }
+            } else {
+                IslandStateRepository.setAccessibilityOverlayReady(false)
+            }
+        }
+
+        IslandStateRepository.setAccessibilityOverlayReady(isUsingAccessibilityLayer && composeView != null)
+
+        layoutObserverJob?.cancel()
+        layoutObserverJob = serviceScope.launch {
+            combine(
+                IslandStateRepository.appearance,
+                IslandStateRepository.isAccessibilityOverlayReady
+            ) { appearance, accessibilityReady ->
+                appearance to accessibilityReady
+            }.collect { (appearance, accessibilityReady) ->
+                if (accessibilityReady != isUsingAccessibilityLayer) {
+                    if (canCreateOverlayWindow()) {
+                        setupOverlayWindow()
+                    } else {
+                        removeCurrentOverlayView()
+                        IslandStateRepository.setServiceRunning(false)
+                        stopSelf()
+                    }
+                    return@collect
+                }
+
+                val currentDensity = resources.displayMetrics.density
+                layoutParams.x = (appearance.offsetXDp * currentDensity).toInt()
+                layoutParams.y = (appearance.offsetYDp * currentDensity).toInt()
+                composeView?.let { attachedView ->
+                    if (attachedView.isAttachedToWindow) {
+                        runCatching { windowManager.updateViewLayout(attachedView, layoutParams) }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun removeCurrentOverlayView() {
+        composeView?.let { view ->
+            if (view.isAttachedToWindow && ::windowManager.isInitialized) {
+                runCatching { windowManager.removeView(view) }
+            }
+        }
+        composeView = null
     }
 
     override fun onDestroy() {
         super.onDestroy()
         IslandStateRepository.setServiceRunning(false)
+        layoutObserverJob?.cancel()
         serviceScope.cancel()
         if (isReceiverRegistered) {
             runCatching { unregisterReceiver(systemEventsReceiver) }
@@ -512,12 +582,7 @@ class IslandOverlayService : Service(),
             runCatching { audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback) }
             isAudioCallbackRegistered = false
         }
-        composeView?.let {
-            if (it.isAttachedToWindow) {
-                runCatching { windowManager.removeView(it) }
-            }
-        }
-        composeView = null
+        removeCurrentOverlayView()
         lifecycleRegistry.handleLifecycleEvent(Lifecycle.Event.ON_DESTROY)
         store.clear()
     }
@@ -526,6 +591,8 @@ class IslandOverlayService : Service(),
 
     companion object {
         private const val NOTIFICATION_ID = 9001
+        const val ACTION_UPGRADE_TO_ACCESSIBILITY_OVERLAY =
+            "com.pixelisland.app.action.UPGRADE_TO_ACCESSIBILITY_OVERLAY"
         private const val ACTION_BLUETOOTH_BATTERY_LEVEL_CHANGED =
             "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"
         private const val EXTRA_BLUETOOTH_BATTERY_LEVEL =

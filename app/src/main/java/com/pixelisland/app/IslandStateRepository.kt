@@ -33,6 +33,9 @@ object IslandStateRepository {
     private val _isServiceRunning = MutableStateFlow(false)
     val isServiceRunning: StateFlow<Boolean> = _isServiceRunning.asStateFlow()
 
+    private val _isAccessibilityOverlayReady = MutableStateFlow(false)
+    val isAccessibilityOverlayReady: StateFlow<Boolean> = _isAccessibilityOverlayReady.asStateFlow()
+
     private val _isUserServiceEnabled = MutableStateFlow(false)
     val isUserServiceEnabled: StateFlow<Boolean> = _isUserServiceEnabled.asStateFlow()
 
@@ -67,6 +70,10 @@ object IslandStateRepository {
     var onNextCommand: (() -> Unit)? = null
     var onPreviousCommand: (() -> Unit)? = null
     var onRefreshMediaRequested: (() -> Unit)? = null
+
+    fun setAccessibilityOverlayReady(ready: Boolean) {
+        _isAccessibilityOverlayReady.value = ready
+    }
 
     fun setServiceRunning(running: Boolean) {
         _isServiceRunning.value = running

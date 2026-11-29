@@ -105,7 +105,7 @@ class MainActivity : ComponentActivity() {
                     onRequestRuntimePermissions = { requestNeededRuntimePermissions() },
                     onToggleOverlayService = { shouldRun ->
                         val intent = Intent(this, IslandOverlayService::class.java)
-                        if (shouldRun && Settings.canDrawOverlays(this)) {
+                        if (shouldRun && (Settings.canDrawOverlays(this) || isAccessibilityServiceEnabled(this))) {
                             IslandStateRepository.setUserServiceEnabled(this, true)
                             runCatching { startForegroundService(intent) }
                         } else {
@@ -121,7 +121,7 @@ class MainActivity : ComponentActivity() {
     private fun restoreOverlayServiceIfEnabled() {
         if (IslandStateRepository.isUserServiceEnabledInPrefs(this) &&
             !IslandStateRepository.isServiceRunning.value &&
-            Settings.canDrawOverlays(this)
+            (Settings.canDrawOverlays(this) || isAccessibilityServiceEnabled(this))
         ) {
             runCatching {
                 startForegroundService(Intent(this, IslandOverlayService::class.java))
@@ -168,6 +168,9 @@ fun PixelIslandAppShell(
     var hasOverlayPermission by remember {
         mutableStateOf(Settings.canDrawOverlays(context))
     }
+    var hasAccessibilityService by remember {
+        mutableStateOf(isAccessibilityServiceEnabled(context))
+    }
     var hasNotificationListener by remember {
         mutableStateOf(isNotificationListenerEnabled(context.packageName, context))
     }
@@ -179,6 +182,7 @@ fun PixelIslandAppShell(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasOverlayPermission = Settings.canDrawOverlays(context)
+                hasAccessibilityService = isAccessibilityServiceEnabled(context)
                 hasNotificationListener =
                     isNotificationListenerEnabled(context.packageName, context)
                 hasBluetoothConnect = checkBluetoothConnectPermission(context)
@@ -355,6 +359,22 @@ private fun DashboardAndModulesTab(
             )
 
             PermissionStatusRow(
+                title = "Kliki przy kamerze (Usługa dostępności)",
+                subtitle = if (hasAccessibilityService) {
+                    "Aktywna • Wyspa może używać warstwy dostępności"
+                } else {
+                    "Włącz, aby przetestować klikalność wyspy na pasku statusu"
+                },
+                isGranted = hasAccessibilityService,
+                buttonLabel = if (hasAccessibilityService) "Aktywna" else "Włącz",
+                onClick = {
+                    runCatching {
+                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    }
+                }
+            )
+
+            PermissionStatusRow(
                 title = "Nakładka ekranowa (WindowManager)",
                 subtitle = if (hasOverlayPermission) {
                     "Uprawnienie aktywne"
@@ -429,7 +449,7 @@ private fun DashboardAndModulesTab(
                 Switch(
                     checked = isServiceRunning,
                     onCheckedChange = { enabled ->
-                        if (enabled && !hasOverlayPermission) {
+                        if (enabled && !hasOverlayPermission && !hasAccessibilityService) {
                             val intent = Intent(
                                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                                 Uri.parse("package:${context.packageName}")
@@ -1207,6 +1227,18 @@ private fun LabeledSlider(
             valueRange = valueRange
         )
     }
+}
+
+private fun isAccessibilityServiceEnabled(context: Context): Boolean {
+    if (IslandAccessibilityService.activeInstance != null) return true
+    val enabledServices = Settings.Secure.getString(
+        context.contentResolver,
+        Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+    ) ?: return false
+    val expectedComponent =
+        "${context.packageName}/${IslandAccessibilityService::class.java.canonicalName}"
+    val expectedShort = "${context.packageName}/.IslandAccessibilityService"
+    return enabledServices.contains(expectedComponent) || enabledServices.contains(expectedShort)
 }
 
 private fun isNotificationListenerEnabled(
