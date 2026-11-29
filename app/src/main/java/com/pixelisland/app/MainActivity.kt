@@ -237,6 +237,7 @@ fun PixelIslandAppShell(
             when (selectedTab) {
                 0 -> DashboardAndModulesTab(
                     hasOverlayPermission = hasOverlayPermission,
+                    hasAccessibilityService = hasAccessibilityService,
                     hasNotificationListener = hasNotificationListener,
                     hasBluetoothConnect = hasBluetoothConnect,
                     onRequestRuntimePermissions = onRequestRuntimePermissions,
@@ -329,6 +330,7 @@ private fun PremiumHeaderBanner() {
 @Composable
 private fun DashboardAndModulesTab(
     hasOverlayPermission: Boolean,
+    hasAccessibilityService: Boolean,
     hasNotificationListener: Boolean,
     hasBluetoothConnect: Boolean,
     onRequestRuntimePermissions: () -> Unit,
