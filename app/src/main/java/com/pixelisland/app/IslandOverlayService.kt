@@ -448,7 +448,6 @@ class IslandOverlayService : Service(),
         windowManager = targetContext.getSystemService(Context.WINDOW_SERVICE) as WindowManager
         isUsingAccessibilityLayer = wantAccessibilityLayer
 
-        val density = resources.displayMetrics.density
         val initialAppearance = IslandStateRepository.appearance.value
         val windowType = if (wantAccessibilityLayer) {
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
@@ -471,8 +470,9 @@ class IslandOverlayService : Service(),
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
-            x = (initialAppearance.offsetXDp * density).toInt()
-            y = (initialAppearance.offsetYDp * density).toInt()
+            val (adaptiveX, adaptiveY) = resolveAdaptivePosition(initialAppearance)
+            x = adaptiveX
+            y = adaptiveY
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -548,9 +548,9 @@ class IslandOverlayService : Service(),
                     return@collect
                 }
 
-                val currentDensity = resources.displayMetrics.density
-                layoutParams.x = (appearance.offsetXDp * currentDensity).toInt()
-                layoutParams.y = (appearance.offsetYDp * currentDensity).toInt()
+                val (adaptiveX, adaptiveY) = resolveAdaptivePosition(appearance)
+                layoutParams.x = adaptiveX
+                layoutParams.y = adaptiveY
                 composeView?.let { attachedView ->
                     if (attachedView.isAttachedToWindow) {
                         runCatching { windowManager.updateViewLayout(attachedView, layoutParams) }
@@ -558,6 +558,42 @@ class IslandOverlayService : Service(),
                 }
             }
         }
+    }
+
+    /**
+     * Positions the island relative to the physical top camera cutout when the
+     * platform exposes DisplayCutout geometry. Devices without a reported top
+     * cutout keep the user's manual offsets and the centered fallback.
+     */
+    private fun resolveAdaptivePosition(appearance: IslandAppearance): Pair<Int, Int> {
+        val density = resources.displayMetrics.density
+        var x = (appearance.offsetXDp * density).toInt()
+        var y = (appearance.offsetYDp * density).toInt()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            runCatching {
+                val metrics = windowManager.currentWindowMetrics
+                val displayBounds = metrics.bounds
+                val topCutout = metrics.windowInsets.displayCutout
+                    ?.boundingRects
+                    ?.filter { rect ->
+                        rect.width() > 0 &&
+                            rect.height() > 0 &&
+                            rect.top <= displayBounds.height() / 3
+                    }
+                    ?.minByOrNull { it.centerY() }
+
+                if (topCutout != null) {
+                    val displayCenterX = displayBounds.width() / 2
+                    val islandHalfHeightPx =
+                        (appearance.collapsedHeightDp * density / 2f).toInt()
+                    x += topCutout.centerX() - displayCenterX
+                    y += topCutout.centerY() - islandHalfHeightPx
+                }
+            }
+        }
+
+        return x to y
     }
 
     private fun removeCurrentOverlayView() {
