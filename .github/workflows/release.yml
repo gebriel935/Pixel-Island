@@ -39,14 +39,14 @@ jobs:
           gradle --no-daemon assembleDebug --stacktrace
           cp app/build/outputs/apk/debug/app-debug.apk Pixel-Island-0.0.1-beta.apk
 
-      - name: Publish GitHub Release
+      - name: Create draft release and upload APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.0.1-beta
+          tag_name: v0.0.1-beta.1
           target_commitish: main
-          name: Pixel Island 0.0.1 (Beta)
+          name: Pixel Island 0.0.1 (Beta 1)
           body: |
-            ## Pixel Island 0.0.1 (Beta)
+            ## Pixel Island 0.0.1 (Beta 1)
 
             Pierwsze publiczne wydanie testowe Pixel Island.
 
@@ -73,5 +73,10 @@ jobs:
 
             Zgłaszanie błędów: https://github.com/gebriel935/Pixel-Island/issues
           files: Pixel-Island-0.0.1-beta.apk
-          draft: false
+          draft: true
           prerelease: true
+
+      - name: Publish release after APK upload
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit v0.0.1-beta.1 --draft=false --prerelease
