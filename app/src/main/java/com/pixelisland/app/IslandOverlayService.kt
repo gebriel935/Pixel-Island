@@ -430,16 +430,6 @@ class IslandOverlayService : Service(),
         }
     }
 
-    /**
-     * Wysokość systemowego paska statusu w pikselach.
-     * Nakładka TYPE_APPLICATION_OVERLAY nie może przebić warstwy systemowego paska,
-     * dlatego pozycjonujemy ją tuż pod nim zamiast chować pod ikonami statusu.
-     */
-    private fun getStatusBarHeightPx(): Int {
-        val resourceId = resources.getIdentifier("status_bar_height", "dimen", "android")
-        return if (resourceId > 0) resources.getDimensionPixelSize(resourceId) else 0
-    }
-
     @SuppressLint("ClickableViewAccessibility")
     private fun setupOverlayWindow() {
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -453,14 +443,17 @@ class IslandOverlayService : Service(),
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             x = (initialAppearance.offsetXDp * density).toInt()
-            y = getStatusBarHeightPx() + (initialAppearance.offsetYDp * density).toInt()
-            // Nie wymuszaj rysowania nakładki w obszarze wycięcia i systemowego paska statusu.
-            // Okno pozostaje w granicach ekranu, a wyspa jest pozycjonowana poniżej status bara.
+            y = (initialAppearance.offsetYDp * density).toInt()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                layoutInDisplayCutoutMode =
+                    WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
         }
 
         val view = ComposeView(this).apply {
@@ -495,8 +488,7 @@ class IslandOverlayService : Service(),
                 .collect { (offsetXDp, offsetYDp) ->
                     val currentDensity = resources.displayMetrics.density
                     layoutParams.x = (offsetXDp * currentDensity).toInt()
-                    layoutParams.y = getStatusBarHeightPx() +
-                        (offsetYDp * currentDensity).toInt()
+                    layoutParams.y = (offsetYDp * currentDensity).toInt()
                     composeView?.let { attachedView ->
                         if (attachedView.isAttachedToWindow) {
                             runCatching {
