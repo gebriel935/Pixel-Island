@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#090b14">
+<meta name="description" content="Pixel Island — interaktywna wyspa Androida przy przednim aparacie. Muzyka, powiadomienia, timer i personalizacja.">
+<title>Pixel Island — Your Android, in a new dimension</title>
+<style>
+:root{color-scheme:dark;--bg:#090b14;--panel:#121728;--muted:#aab3c9;--text:#f5f7ff;--a:#8b7cff;--b:#43d9c5}
+*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:radial-gradient(ellipse at 75% 0%,#28205b 0,transparent 42%),radial-gradient(ellipse at 5% 45%,#123b43 0,transparent 35%),var(--bg);color:var(--text);font:16px/1.6 Inter,ui-sans-serif,system-ui,-apple-system,Segoe UI,sans-serif}
+a{color:inherit;text-decoration:none}.wrap{width:min(1100px,calc(100% - 40px));margin:auto}
+nav{display:flex;align-items:center;justify-content:space-between;padding:24px 0}.brand{display:flex;align-items:center;gap:12px;font-weight:800;letter-spacing:.2px}.logo{width:38px;height:38px;border-radius:13px;background:linear-gradient(135deg,var(--a),var(--b));display:grid;place-items:center;color:#080b14;font-weight:900;box-shadow:0 0 35px #8b7cff55}.navlinks{display:flex;gap:24px;color:var(--muted);font-size:14px}
+.hero{padding:90px 0 80px;display:grid;grid-template-columns:1.15fr .85fr;gap:50px;align-items:center}.eyebrow{display:inline-flex;padding:7px 12px;border:1px solid #ffffff20;border-radius:99px;color:#c9c4ff;background:#ffffff09;font-size:12px;font-weight:700;letter-spacing:1px;text-transform:uppercase}.hero h1{font-size:clamp(44px,7vw,76px);line-height:1.02;letter-spacing:-3px;margin:22px 0}.grad{background:linear-gradient(100deg,#b7aaff,#63e8d4);color:transparent;background-clip:text}.lead{font-size:18px;color:var(--muted);max-width:570px}.actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:30px}.btn{padding:13px 20px;border-radius:14px;font-weight:750;border:1px solid #ffffff20;background:#ffffff0b}.btn.primary{background:linear-gradient(110deg,#9381ff,#55d9c9);color:#080b14;border:0;box-shadow:0 10px 35px #8b7cff35}
+.phone-stage{min-height:360px;display:grid;place-items:center;position:relative}.phone{width:245px;height:340px;border:7px solid #34394b;border-radius:36px;background:linear-gradient(160deg,#1d2740,#0a0d18);box-shadow:0 35px 100px #0009;position:relative;padding:18px}.island{height:36px;width:112px;border-radius:30px;background:#020308;margin:-3px auto 28px;box-shadow:0 0 0 1px #34394b}.mini-card{border:1px solid #ffffff16;background:#ffffff0b;border-radius:18px;padding:14px;margin:12px 0}.mini-card small{color:var(--muted)}.bars{display:flex;gap:4px;align-items:end;height:24px;margin-top:10px}.bars i{display:block;width:5px;border-radius:5px;background:linear-gradient(var(--a),var(--b))}.bars i:nth-child(1){height:9px}.bars i:nth-child(2){height:18px}.bars i:nth-child(3){height:13px}.bars i:nth-child(4){height:23px}.bars i:nth-child(5){height:15px}.glow{position:absolute;width:270px;height:270px;border-radius:50%;background:#7d70ff2b;filter:blur(55px);z-index:-1}
+section{padding:70px 0}.section-head{text-align:center;max-width:650px;margin:0 auto 38px}.section-head h2{font-size:clamp(30px,4vw,44px);letter-spacing:-1.5px;margin:0 0 10px}.section-head p{color:var(--muted);margin:0}.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.card{padding:24px;border:1px solid #ffffff14;background:linear-gradient(145deg,#ffffff0d,#ffffff05);border-radius:22px}.icon{width:44px;height:44px;border-radius:14px;background:#8b7cff22;display:grid;place-items:center;font-size:22px;margin-bottom:18px}.card h3{margin:0 0 8px}.card p{margin:0;color:var(--muted);font-size:14px}.beta{display:inline-block;margin-top:14px;color:#75e8d4;font-size:11px;font-weight:800;letter-spacing:1px}
+.banner{border:1px solid #8b7cff55;border-radius:26px;padding:34px;background:linear-gradient(115deg,#6e5ad52a,#39cbbd13);display:flex;align-items:center;justify-content:space-between;gap:25px}.banner h2{margin:0 0 7px;font-size:28px}.banner p{margin:0;color:var(--muted)}footer{border-top:1px solid #ffffff14;padding:28px 0;color:var(--muted);font-size:13px}.foot{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+@media(max-width:760px){.hero{grid-template-columns:1fr;padding:55px 0 35px;gap:15px}.phone-stage{min-height:350px}.grid{grid-template-columns:1fr}.navlinks{gap:12px}.navlinks a:nth-child(2){display:none}.banner{display:block}.banner .btn{display:inline-block;margin-top:18px}.hero h1{letter-spacing:-2px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<nav><a class="brand" href="#"><span class="logo">PI</span><span>PIXEL ISLAND</span></a><div class="navlinks"><a href="#features">Funkcje</a><a href="#roadmap">Rozwój</a><a href="https://github.com/gebriel935/Pixel-Island">GitHub ↗</a></div></nav>
+<main>
+<div class="hero"><div><span class="eyebrow">Android • Beta 0.0.1</span><h1>Twój Android.<br><span class="grad">Nowy wymiar.</span></h1><p class="lead">Pixel Island zamienia przestrzeń przy przednim aparacie w interaktywne centrum informacji. Muzyka, powiadomienia i przydatne skróty zawsze pod ręką.</p><div class="actions"><a class="btn primary" href="https://github.com/gebriel935/Pixel-Island">Zobacz projekt na GitHubie ↗</a><a class="btn" href="#features">Poznaj funkcje</a></div></div>
+<div class="phone-stage"><div class="glow"></div><div class="phone"><div class="island"></div><div class="mini-card"><small>TERAZ ODTWARZANE</small><div style="font-weight:750;margin-top:4px">Midnight City</div><small>Muzyka • Odtwarzanie</small><div class="bars"><i></i><i></i><i></i><i></i><i></i></div></div><div class="mini-card"><small>POWIADOMIENIE</small><div style="font-weight:700">Wszystko pod kontrolą</div><small>Najważniejsze informacje w jednym miejscu</small></div><div class="mini-card" style="display:flex;justify-content:space-between"><span>⏱ Timer</span><b>04:32</b></div></div></div></div>
+<section id="features"><div class="section-head"><h2>Mała wyspa. <span class="grad">Duże możliwości.</span></h2><p>Najważniejsze rzeczy bez skakania między aplikacjami.</p></div><div class="grid">
+<article class="card"><div class="icon">♫</div><h3>Muzyka</h3><p>Informacje o utworze, okładka, postęp odtwarzania oraz sterowanie muzyką.</p></article>
+<article class="card"><div class="icon">✦</div><h3>Powiadomienia</h3><p>Szybki podgląd powiadomień i możliwość przejścia do aplikacji.</p></article>
+<article class="card"><div class="icon">⏱</div><h3>Timer</h3><p>Uruchamianie, pauzowanie i kontrolowanie odliczania z poziomu wyspy.</p></article>
+<article class="card"><div class="icon">⌁</div><h3>Bateria</h3><p>Poziom naładowania, stan ładowania i informacje o zasilaniu.</p></article>
+<article class="card"><div class="icon">⌁</div><h3>Bluetooth</h3><p>Informacje o podłączonych urządzeniach audio i ich stanie, jeśli system je udostępnia.</p></article>
+<article class="card"><div class="icon">⚙</div><h3>Personalizacja</h3><p>Dostosuj wygląd wyspy, kolory, rozmiar i animacje.</p></article>
+</div><p style="color:var(--muted);font-size:12px;text-align:center;margin-top:22px">Projekt w fazie beta. Dostępność funkcji zależy od wersji Androida, urządzenia i przyznanych uprawnień.</p></section>
+<section id="roadmap"><div class="banner"><div><span class="eyebrow">Co dalej?</span><h2>Budujemy to razem.</h2><p>Testuj, zgłaszaj błędy i proponuj funkcje. Kolejne wersje będą rozwijane na podstawie opinii społeczności.</p></div><a class="btn primary" href="https://github.com/gebriel935/Pixel-Island/issues">Zaproponuj funkcję ↗</a></div></section>
+</main>
+<footer><div class="foot"><span>© 2026 Pixel Island. Niezależny projekt społecznościowy.</span><span><a href="https://github.com/gebriel935/Pixel-Island">GitHub</a> · Beta 0.0.1</span></div></footer>
+</div>
+</body></html>
