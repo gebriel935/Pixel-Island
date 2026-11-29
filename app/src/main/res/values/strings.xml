@@ -2,7 +2,7 @@
 <resources>
     <string name="app_name">Pixel Island</string>
     <string name="channel_name">Nakładka systemowa Pixel Island</string>
-    <string name="channel_desc">Utrzymuje interaktywną wyspę Dynamic Island wokół aparatu Google Pixel 9a</string>
-    <string name="accessibility_service_label">Pixel Island • Warstwa paska statusu</string>
-    <string name="accessibility_service_description">Umożliwia wyświetlanie interaktywnej wyspy w obszarze paska statusu. Usługa nie odczytuje zawartości ekranu ani tekstu innych aplikacji.</string>
+    <string name="channel_desc">Utrzymuje interaktywną wyspę przy przednim aparacie urządzenia</string>
+    <string name="accessibility_service_label">Pixel Island • Interaktywna warstwa</string>
+    <string name="accessibility_service_description">Umożliwia wyświetlanie interaktywnej wyspy nad innymi aplikacjami. Usługa nie odczytuje zawartości ekranu ani tekstu innych aplikacji.</string>
 </resources>
