@@ -419,8 +419,8 @@ class IslandOverlayService : Service(),
         )
 
         val notification: Notification = NotificationCompat.Builder(this, channelId)
-            .setContentTitle("Pixel Island • Google Pixel 9a")
-            .setContentText("Nakładka Dynamic Island jest aktywna. Dotknij, aby skonfigurować.")
+            .setContentTitle("Pixel Island")
+            .setContentText("Interaktywna wyspa jest aktywna. Dotknij, aby otworzyć ustawienia.")
             .setSmallIcon(R.drawable.ic_island)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
