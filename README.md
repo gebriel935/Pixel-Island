@@ -46,6 +46,10 @@ The current workflow produces a debug APK for testing. A public release still ne
 
 Pixel Island is under active development. Compatibility claims should be based on actual device testing, not only successful compilation.
 
+## Promotion
+
+See [PROMOTION.md](PROMOTION.md) for launch copy, a short demo-video outline and the public-release checklist.
+
 ## Help test Pixel Island
 
 If you have an Android phone from another manufacturer, see [DEVICE_TESTING.md](DEVICE_TESTING.md) and report the exact device and Android version. Please report only tests performed on a real device.
