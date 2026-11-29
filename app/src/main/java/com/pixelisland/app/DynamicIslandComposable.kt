@@ -1,7 +1,10 @@
 package com.pixelisland.app
 
+import android.app.ActivityOptions
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -201,13 +204,9 @@ fun DynamicIslandOverlay() {
                     }
                     if (pillMode == CollapsedPillMode.NOTIFICATION_POPUP && !isExpanded) {
                         val pending = notification.contentIntent
-                        if (pending != null) {
-                            try {
-                                pending.send()
-                                IslandStateRepository.dismissCurrentNotificationPopup()
-                                return@combinedClickable
-                            } catch (_: Exception) {
-                            }
+                        if (pending != null && sendPendingIntentSafely(context, pending)) {
+                            IslandStateRepository.dismissCurrentNotificationPopup()
+                            return@combinedClickable
                         }
                     }
                     IslandStateRepository.toggleExpanded()
@@ -219,7 +218,7 @@ fun DynamicIslandOverlay() {
                     val openApp = Intent(context, MainActivity::class.java).apply {
                         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                     }
-                    context.startActivity(openApp)
+                    runCatching { context.startActivity(openApp) }
                 }
             )
             .padding(horizontal = 14.dp, vertical = 6.dp),
@@ -661,7 +660,7 @@ private fun ExpandedIslandDashboard(
                         val launchIntent = context.packageManager.getLaunchIntentForPackage(targetPkg)
                         if (launchIntent != null) {
                             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            context.startActivity(launchIntent)
+                            runCatching { context.startActivity(launchIntent) }
                             IslandStateRepository.setExpanded(false)
                         }
                     }
@@ -772,10 +771,10 @@ private fun ExpandedIslandDashboard(
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color(0xFF14161D))
                     .clickable {
-                        try {
-                            notification.contentIntent?.send()
+                        val pending = notification.contentIntent
+                        if (pending != null && sendPendingIntentSafely(context, pending)) {
+                            IslandStateRepository.dismissCurrentNotificationPopup()
                             IslandStateRepository.setExpanded(false)
-                        } catch (_: Exception) {
                         }
                     }
                     .padding(horizontal = 10.dp, vertical = 5.dp),
@@ -885,5 +884,23 @@ private fun AudioEqualizerBars(color: Color) {
                     .background(color)
             )
         }
+    }
+}
+
+private fun sendPendingIntentSafely(context: Context, pendingIntent: PendingIntent): Boolean {
+    return try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val options = ActivityOptions.makeBasic()
+                .setPendingIntentBackgroundActivityStartMode(
+                    ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED
+                )
+                .toBundle()
+            pendingIntent.send(context, 0, null, null, null, null, options)
+        } else {
+            pendingIntent.send()
+        }
+        true
+    } catch (_: Exception) {
+        false
     }
 }

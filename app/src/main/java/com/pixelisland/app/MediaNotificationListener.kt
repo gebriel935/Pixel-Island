@@ -8,6 +8,7 @@ import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 
@@ -15,6 +16,9 @@ class MediaNotificationListener : NotificationListenerService() {
 
     private var mediaSessionManager: MediaSessionManager? = null
     private var activeController: MediaController? = null
+
+    private var cachedArtKey: String = ""
+    private var cachedArtBitmap: Bitmap? = null
 
     private val sessionListener =
         MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
@@ -29,10 +33,17 @@ class MediaNotificationListener : NotificationListenerService() {
         override fun onMetadataChanged(metadata: MediaMetadata?) {
             publishCurrentMediaState()
         }
+
+        override fun onSessionDestroyed() {
+            refreshSessionsFromManager()
+        }
     }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        IslandStateRepository.onRefreshMediaRequested = {
+            refreshSessionsFromManager()
+        }
         try {
             val manager = getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
             mediaSessionManager = manager
@@ -41,17 +52,32 @@ class MediaNotificationListener : NotificationListenerService() {
             attachToBestController(manager.getActiveSessions(componentName))
         } catch (_: SecurityException) {
             // Uprawnienie Notification Listener nie zostało jeszcze włączone przez użytkownika
+        } catch (_: Exception) {
         }
     }
 
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
+        if (IslandStateRepository.onRefreshMediaRequested != null) {
+            IslandStateRepository.onRefreshMediaRequested = null
+        }
         try {
             mediaSessionManager?.removeOnActiveSessionsChangedListener(sessionListener)
         } catch (_: Exception) {
         }
-        activeController?.unregisterCallback(controllerCallback)
+        runCatching { activeController?.unregisterCallback(controllerCallback) }
         activeController = null
+    }
+
+    private fun refreshSessionsFromManager() {
+        try {
+            val manager = mediaSessionManager
+                ?: (getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager)
+                ?: return
+            val componentName = ComponentName(this, MediaNotificationListener::class.java)
+            attachToBestController(manager.getActiveSessions(componentName))
+        } catch (_: Exception) {
+        }
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
@@ -68,12 +94,17 @@ class MediaNotificationListener : NotificationListenerService() {
         // Ignoruj powiadomienia czysto multimedialne (są już obsługiwane przez MediaSession)
         val category = notification.category
         if (category == Notification.CATEGORY_TRANSPORT ||
-            category == Notification.CATEGORY_SERVICE
+            category == Notification.CATEGORY_SERVICE ||
+            category == Notification.CATEGORY_PROGRESS
         ) {
             return
         }
 
         val extras = notification.extras ?: return
+        if (extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) {
+            return
+        }
+
         val rawTitle = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
         val rawText = (
             extras.getCharSequence(Notification.EXTRA_BIG_TEXT)
@@ -103,8 +134,14 @@ class MediaNotificationListener : NotificationListenerService() {
         )
     }
 
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        super.onNotificationRemoved(sbn)
+        val removedKey = sbn?.key ?: return
+        IslandStateRepository.onSystemNotificationRemoved(removedKey)
+    }
+
     private fun attachToBestController(controllers: List<MediaController>?) {
-        activeController?.unregisterCallback(controllerCallback)
+        runCatching { activeController?.unregisterCallback(controllerCallback) }
         if (controllers.isNullOrEmpty()) {
             activeController = null
             IslandStateRepository.updateMedia(MediaInfo())
@@ -122,25 +159,30 @@ class MediaNotificationListener : NotificationListenerService() {
         } ?: controllers.first()
 
         activeController = chosen
-        chosen.registerCallback(controllerCallback)
-        bindTransportActions(chosen)
+        runCatching { chosen.registerCallback(controllerCallback) }
+        bindTransportActions()
         publishCurrentMediaState()
     }
 
-    private fun bindTransportActions(controller: MediaController) {
+    private fun bindTransportActions() {
         IslandStateRepository.onPlayPauseCommand = {
-            val state = controller.playbackState?.state
-            if (state == PlaybackState.STATE_PLAYING) {
-                controller.transportControls.pause()
+            val controller = activeController
+            if (controller != null) {
+                val state = controller.playbackState?.state
+                if (state == PlaybackState.STATE_PLAYING) {
+                    controller.transportControls.pause()
+                } else {
+                    controller.transportControls.play()
+                }
             } else {
-                controller.transportControls.play()
+                refreshSessionsFromManager()
             }
         }
         IslandStateRepository.onNextCommand = {
-            controller.transportControls.skipToNext()
+            activeController?.transportControls?.skipToNext()
         }
         IslandStateRepository.onPreviousCommand = {
-            controller.transportControls.skipToPrevious()
+            activeController?.transportControls?.skipToPrevious()
         }
     }
 
@@ -161,18 +203,35 @@ class MediaNotificationListener : NotificationListenerService() {
             ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
             ?: ""
         val album = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
-        val duration = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L
-        val position = playbackState?.position ?: 0L
+        val duration = (metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L).coerceAtLeast(0L)
 
+        val rawPosition = (playbackState?.position ?: 0L).coerceAtLeast(0L)
+        val lastUpdateRealtime = playbackState?.lastPositionUpdateTime?.takeIf { it > 0L }
+            ?: SystemClock.elapsedRealtime()
+        val speed = playbackState?.playbackSpeed?.takeIf { it > 0f } ?: 1.0f
+
+        val artCacheKey = "$pkg|$title|$artist|$album"
         val rawBitmap: Bitmap? = metadata?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_ART)
             ?: metadata?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
 
-        val scaledArt = rawBitmap?.let { bmp ->
-            if (bmp.width > 160 || bmp.height > 160) {
-                Bitmap.createScaledBitmap(bmp, 160, 160, true)
-            } else {
-                bmp
+        val scaledArt: Bitmap? = when {
+            rawBitmap == null -> {
+                cachedArtKey = ""
+                cachedArtBitmap = null
+                null
+            }
+            artCacheKey == cachedArtKey && cachedArtBitmap != null -> cachedArtBitmap
+            else -> {
+                val created = if (rawBitmap.width > 160 || rawBitmap.height > 160) {
+                    runCatching { Bitmap.createScaledBitmap(rawBitmap, 160, 160, true) }
+                        .getOrDefault(rawBitmap)
+                } else {
+                    rawBitmap
+                }
+                cachedArtKey = artCacheKey
+                cachedArtBitmap = created
+                created
             }
         }
 
@@ -187,8 +246,11 @@ class MediaNotificationListener : NotificationListenerService() {
                 packageName = pkg,
                 isSpotify = isSpotify,
                 albumArt = scaledArt,
-                durationMs = duration.coerceAtLeast(0L),
-                positionMs = position.coerceAtLeast(0L)
+                durationMs = duration,
+                positionMs = rawPosition,
+                basePositionMs = rawPosition,
+                lastPositionUpdateElapsedRealtimeMs = lastUpdateRealtime,
+                playbackSpeed = speed
             )
         )
     }

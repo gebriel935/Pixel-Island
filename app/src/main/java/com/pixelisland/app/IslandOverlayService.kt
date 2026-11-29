@@ -1,14 +1,15 @@
 package com.pixelisland.app
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
-import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothHeadset
+import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
 import android.content.Context
@@ -17,11 +18,17 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.graphics.PixelFormat
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.WindowManager
 import androidx.compose.ui.platform.ComposeView
 import androidx.core.app.NotificationCompat
@@ -41,7 +48,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 class IslandOverlayService : Service(),
@@ -60,8 +68,45 @@ class IslandOverlayService : Service(),
         get() = savedStateRegistryController.savedStateRegistry
 
     private lateinit var windowManager: WindowManager
+    private var audioManager: AudioManager? = null
     private var composeView: ComposeView? = null
     private lateinit var layoutParams: WindowManager.LayoutParams
+    private var isReceiverRegistered = false
+    private var isAudioCallbackRegistered = false
+
+    private val audioDeviceCallback = object : AudioDeviceCallback() {
+        override fun onAudioDevicesAdded(addedDevices: Array<out AudioDeviceInfo>?) {
+            val btDevice = addedDevices?.firstOrNull { isBluetoothAudioOutput(it) } ?: return
+            val name = btDevice.productName?.toString()?.takeIf { it.isNotBlank() }
+                ?: "Słuchawki Bluetooth"
+            val battery = queryConnectedBluetoothBatteryLevel()
+            if (!IslandStateRepository.bluetoothInfo.value.isConnected) {
+                IslandStateRepository.onBluetoothHeadsetEvent(
+                    connected = true,
+                    deviceName = name,
+                    batteryLevel = battery
+                )
+            } else {
+                IslandStateRepository.syncSilentBluetoothState(
+                    connected = true,
+                    deviceName = name,
+                    batteryLevel = battery
+                )
+            }
+        }
+
+        override fun onAudioDevicesRemoved(removedDevices: Array<out AudioDeviceInfo>?) {
+            val hadBtRemoved = removedDevices?.any { isBluetoothAudioOutput(it) } == true
+            if (hadBtRemoved && !hasAnyConnectedBluetoothAudioOutput()) {
+                val lastName = IslandStateRepository.bluetoothInfo.value.deviceName
+                IslandStateRepository.onBluetoothHeadsetEvent(
+                    connected = false,
+                    deviceName = lastName.ifBlank { "Słuchawki Bluetooth" },
+                    batteryLevel = -1
+                )
+            }
+        }
+    }
 
     private val systemEventsReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -111,7 +156,19 @@ class IslandOverlayService : Service(),
                 }
                 ACTION_BLUETOOTH_BATTERY_LEVEL_CHANGED -> {
                     val level = intent.getIntExtra(EXTRA_BLUETOOTH_BATTERY_LEVEL, -1)
-                    IslandStateRepository.updateBluetoothBatteryLevel(level)
+                    val device = extractBluetoothDevice(intent)
+                    val name = if (device != null) resolveBluetoothDeviceName(device) else ""
+                    IslandStateRepository.updateBluetoothBatteryLevel(level, name)
+                }
+                ACTION_HF_INDICATORS_VALUE_CHANGED -> {
+                    val indicatorId = intent.getIntExtra(EXTRA_HF_INDICATOR_ID, -1)
+                    val indicatorValue = intent.getIntExtra(EXTRA_HF_INDICATOR_VALUE, -1)
+                    // HF Indicator ID 2 = Battery Level (0..100) wg specyfikacji Bluetooth HFP 1.7+
+                    if (indicatorId == 2 && indicatorValue in 0..100) {
+                        val device = extractBluetoothDevice(intent)
+                        val name = if (device != null) resolveBluetoothDeviceName(device) else ""
+                        IslandStateRepository.updateBluetoothBatteryLevel(indicatorValue, name)
+                    }
                 }
             }
         }
@@ -127,22 +184,48 @@ class IslandOverlayService : Service(),
         IslandStateRepository.loadConfiguration(this)
         startForegroundNotification()
         registerSystemReceivers()
+        registerBluetoothAudioCallback()
 
         if (Settings.canDrawOverlays(this)) {
             setupOverlayWindow()
             IslandStateRepository.setServiceRunning(true)
+            IslandStateRepository.setUserServiceEnabled(this, true)
         } else {
+            IslandStateRepository.setServiceRunning(false)
             stopSelf()
         }
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startForegroundNotification()
+        if (!Settings.canDrawOverlays(this)) {
+            IslandStateRepository.setServiceRunning(false)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        if (composeView == null) {
+            setupOverlayWindow()
+        }
+        IslandStateRepository.setServiceRunning(true)
+        IslandStateRepository.setUserServiceEnabled(this, true)
+        return START_STICKY
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        super.onTimeout(startId, fgsType)
+        stopSelf(startId)
+    }
+
     private fun registerSystemReceivers() {
+        if (isReceiverRegistered) return
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_BATTERY_CHANGED)
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
             addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
             addAction(ACTION_BLUETOOTH_BATTERY_LEVEL_CHANGED)
+            addAction(ACTION_HF_INDICATORS_VALUE_CHANGED)
         }
         ContextCompat.registerReceiver(
             this,
@@ -150,6 +233,57 @@ class IslandOverlayService : Service(),
             filter,
             ContextCompat.RECEIVER_EXPORTED
         )
+        isReceiverRegistered = true
+    }
+
+    private fun registerBluetoothAudioCallback() {
+        val manager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        audioManager = manager
+
+        // Sprawdź słuchawki połączone jeszcze przed uruchomieniem usługi (bez wyzwalania popupu)
+        val initialBtOutput = manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .firstOrNull { isBluetoothAudioOutput(it) }
+
+        if (initialBtOutput != null) {
+            val name = initialBtOutput.productName?.toString()?.takeIf { it.isNotBlank() }
+                ?: "Słuchawki Bluetooth"
+            val battery = queryConnectedBluetoothBatteryLevel()
+            IslandStateRepository.syncSilentBluetoothState(
+                connected = true,
+                deviceName = name,
+                batteryLevel = battery
+            )
+        }
+
+        if (!isAudioCallbackRegistered) {
+            manager.registerAudioDeviceCallback(
+                audioDeviceCallback,
+                Handler(Looper.getMainLooper())
+            )
+            isAudioCallbackRegistered = true
+        }
+    }
+
+    private fun hasAnyConnectedBluetoothAudioOutput(): Boolean {
+        val manager = audioManager ?: return false
+        return manager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            .any { isBluetoothAudioOutput(it) }
+    }
+
+    private fun isBluetoothAudioOutput(deviceInfo: AudioDeviceInfo): Boolean {
+        if (!deviceInfo.isSink) return false
+        return when (deviceInfo.type) {
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> true
+            else -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    deviceInfo.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
+                        deviceInfo.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
+                } else {
+                    false
+                }
+            }
+        }
     }
 
     private fun handleBatteryIntent(intent: Intent) {
@@ -161,7 +295,11 @@ class IslandOverlayService : Service(),
 
         val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
             status == BatteryManager.BATTERY_STATUS_FULL
-        val batteryPct = if (level >= 0 && scale > 0) (level * 100) / scale else 100
+        val batteryPct = if (level >= 0 && scale > 0) {
+            ((level * 100) / scale).coerceIn(0, 100)
+        } else {
+            100
+        }
 
         val powerSource = when (plugged) {
             BatteryManager.BATTERY_PLUGGED_AC -> "Szybkie ładowanie AC"
@@ -174,7 +312,8 @@ class IslandOverlayService : Service(),
             level = batteryPct,
             isCharging = isCharging,
             powerSource = powerSource,
-            temperatureCelsius = tempTenths / 10f
+            temperatureCelsius = tempTenths / 10f,
+            allowPopupAnimation = true
         )
     }
 
@@ -187,33 +326,67 @@ class IslandOverlayService : Service(),
         }
     }
 
-    private fun resolveBluetoothDeviceName(device: BluetoothDevice?): String {
-        if (device == null) return "Słuchawki Bluetooth"
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val hasPerm = ContextCompat.checkSelfPermission(
+    private fun hasBluetoothConnectPermission(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(
                 this,
                 Manifest.permission.BLUETOOTH_CONNECT
             ) == PackageManager.PERMISSION_GRANTED
-            if (!hasPerm) return "Słuchawki Bluetooth"
+        } else {
+            true
         }
+    }
+
+    private fun resolveBluetoothDeviceName(device: BluetoothDevice?): String {
+        val fallbackFromAudio = audioManager
+            ?.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            ?.firstOrNull { isBluetoothAudioOutput(it) }
+            ?.productName
+            ?.toString()
+            ?.takeIf { it.isNotBlank() }
+
+        if (device == null || !hasBluetoothConnectPermission()) {
+            return fallbackFromAudio ?: "Słuchawki Bluetooth"
+        }
+
         return try {
-            device.name?.takeIf { it.isNotBlank() } ?: "Słuchawki Bluetooth"
+            device.name?.takeIf { it.isNotBlank() }
+                ?: fallbackFromAudio
+                ?: "Słuchawki Bluetooth"
         } catch (_: SecurityException) {
-            "Słuchawki Bluetooth"
+            fallbackFromAudio ?: "Słuchawki Bluetooth"
         }
     }
 
     private fun extractBluetoothBatteryLevel(device: BluetoothDevice?, intent: Intent): Int {
         val fromExtra = intent.getIntExtra(EXTRA_BLUETOOTH_BATTERY_LEVEL, -1)
         if (fromExtra in 0..100) return fromExtra
-        if (device == null) return -1
-        return try {
+        return readDeviceBatteryLevelSafely(device)
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun queryConnectedBluetoothBatteryLevel(): Int {
+        if (!hasBluetoothConnectPermission()) return -1
+        return runCatching {
+            val btManager = getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            val bonded = btManager?.adapter?.bondedDevices.orEmpty()
+            for (device in bonded) {
+                val level = readDeviceBatteryLevelSafely(device)
+                if (level in 0..100) {
+                    return@runCatching level
+                }
+            }
+            -1
+        }.getOrDefault(-1)
+    }
+
+    private fun readDeviceBatteryLevelSafely(device: BluetoothDevice?): Int {
+        if (device == null || !hasBluetoothConnectPermission()) return -1
+        return runCatching {
             val method = device.javaClass.getMethod("getBatteryLevel")
             val result = method.invoke(device) as? Int ?: -1
             if (result in 0..100) result else -1
-        } catch (_: Exception) {
-            -1
-        }
+        }.getOrDefault(-1)
     }
 
     private fun startForegroundNotification() {
@@ -257,6 +430,7 @@ class IslandOverlayService : Service(),
         }
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun setupOverlayWindow() {
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val density = resources.displayMetrics.density
@@ -268,6 +442,7 @@ class IslandOverlayService : Service(),
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
@@ -285,28 +460,43 @@ class IslandOverlayService : Service(),
             setViewTreeLifecycleOwner(this@IslandOverlayService)
             setViewTreeViewModelStoreOwner(this@IslandOverlayService)
             setViewTreeSavedStateRegistryOwner(this@IslandOverlayService)
+            setOnTouchListener { _, event ->
+                if (event?.action == MotionEvent.ACTION_OUTSIDE &&
+                    IslandStateRepository.isExpanded.value
+                ) {
+                    IslandStateRepository.setExpanded(false)
+                    true
+                } else {
+                    false
+                }
+            }
             setContent {
                 DynamicIslandOverlay()
             }
         }
 
         composeView = view
-        windowManager.addView(view, layoutParams)
+        runCatching {
+            windowManager.addView(view, layoutParams)
+        }
 
+        // Aktualizuj parametry okna w WindowManager tylko wtedy, gdy faktycznie zmieni się pozycja X lub Y
         serviceScope.launch {
-            combine(
-                IslandStateRepository.appearance,
-                IslandStateRepository.isExpanded
-            ) { appearance, _ -> appearance }.collect { appearance ->
-                val currentDensity = resources.displayMetrics.density
-                layoutParams.x = (appearance.offsetXDp * currentDensity).toInt()
-                layoutParams.y = (appearance.offsetYDp * currentDensity).toInt()
-                composeView?.let { attachedView ->
-                    if (attachedView.isAttachedToWindow) {
-                        windowManager.updateViewLayout(attachedView, layoutParams)
+            IslandStateRepository.appearance
+                .map { it.offsetXDp to it.offsetYDp }
+                .distinctUntilChanged()
+                .collect { (offsetXDp, offsetYDp) ->
+                    val currentDensity = resources.displayMetrics.density
+                    layoutParams.x = (offsetXDp * currentDensity).toInt()
+                    layoutParams.y = (offsetYDp * currentDensity).toInt()
+                    composeView?.let { attachedView ->
+                        if (attachedView.isAttachedToWindow) {
+                            runCatching {
+                                windowManager.updateViewLayout(attachedView, layoutParams)
+                            }
+                        }
                     }
                 }
-            }
         }
     }
 
@@ -314,13 +504,17 @@ class IslandOverlayService : Service(),
         super.onDestroy()
         IslandStateRepository.setServiceRunning(false)
         serviceScope.cancel()
-        try {
-            unregisterReceiver(systemEventsReceiver)
-        } catch (_: Exception) {
+        if (isReceiverRegistered) {
+            runCatching { unregisterReceiver(systemEventsReceiver) }
+            isReceiverRegistered = false
+        }
+        if (isAudioCallbackRegistered) {
+            runCatching { audioManager?.unregisterAudioDeviceCallback(audioDeviceCallback) }
+            isAudioCallbackRegistered = false
         }
         composeView?.let {
             if (it.isAttachedToWindow) {
-                windowManager.removeView(it)
+                runCatching { windowManager.removeView(it) }
             }
         }
         composeView = null
@@ -336,5 +530,11 @@ class IslandOverlayService : Service(),
             "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED"
         private const val EXTRA_BLUETOOTH_BATTERY_LEVEL =
             "android.bluetooth.device.extra.BATTERY_LEVEL"
+        private const val ACTION_HF_INDICATORS_VALUE_CHANGED =
+            "android.bluetooth.headset.action.HF_INDICATORS_VALUE_CHANGED"
+        private const val EXTRA_HF_INDICATOR_ID =
+            "android.bluetooth.headset.extra.HF_INDICATORS_IND_ID"
+        private const val EXTRA_HF_INDICATOR_VALUE =
+            "android.bluetooth.headset.extra.HF_INDICATORS_IND_VALUE"
     }
 }

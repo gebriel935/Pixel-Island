@@ -90,6 +90,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         IslandStateRepository.loadConfiguration(this)
         requestNeededRuntimePermissions()
+        restoreOverlayServiceIfEnabled()
 
         setContent {
             MaterialTheme(
@@ -105,12 +106,25 @@ class MainActivity : ComponentActivity() {
                     onToggleOverlayService = { shouldRun ->
                         val intent = Intent(this, IslandOverlayService::class.java)
                         if (shouldRun && Settings.canDrawOverlays(this)) {
-                            startForegroundService(intent)
+                            IslandStateRepository.setUserServiceEnabled(this, true)
+                            runCatching { startForegroundService(intent) }
                         } else {
-                            stopService(intent)
+                            IslandStateRepository.setUserServiceEnabled(this, false)
+                            runCatching { stopService(intent) }
                         }
                     }
                 )
+            }
+        }
+    }
+
+    private fun restoreOverlayServiceIfEnabled() {
+        if (IslandStateRepository.isUserServiceEnabledInPrefs(this) &&
+            !IslandStateRepository.isServiceRunning.value &&
+            Settings.canDrawOverlays(this)
+        ) {
+            runCatching {
+                startForegroundService(Intent(this, IslandOverlayService::class.java))
             }
         }
     }
@@ -168,6 +182,7 @@ fun PixelIslandAppShell(
                 hasNotificationListener =
                     isNotificationListenerEnabled(context.packageName, context)
                 hasBluetoothConnect = checkBluetoothConnectPermission(context)
+                IslandStateRepository.syncInitialBatteryState(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -353,7 +368,7 @@ private fun DashboardAndModulesTab(
                         Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                         Uri.parse("package:${context.packageName}")
                     )
-                    context.startActivity(intent)
+                    runCatching { context.startActivity(intent) }
                 }
             )
 
@@ -367,9 +382,11 @@ private fun DashboardAndModulesTab(
                 isGranted = hasNotificationListener,
                 buttonLabel = if (hasNotificationListener) "Gotowe" else "Przyznaj",
                 onClick = {
-                    context.startActivity(
-                        Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                    )
+                    runCatching {
+                        context.startActivity(
+                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                        )
+                    }
                 }
             )
 
@@ -417,7 +434,7 @@ private fun DashboardAndModulesTab(
                                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                                 Uri.parse("package:${context.packageName}")
                             )
-                            context.startActivity(intent)
+                            runCatching { context.startActivity(intent) }
                         } else {
                             onToggleOverlayService(enabled)
                         }
@@ -495,7 +512,7 @@ private fun DashboardAndModulesTab(
 
             ModuleToggleRow(
                 title = "Moduł Spotify i MediaSession",
-                subtitle = "Okładka albumu, equalizer i sterowanie muzyką",
+                subtitle = "Okładka albumu, equalizer, pasek czasu i sterowanie muzyką",
                 checked = modules.enableMediaModule,
                 onCheckedChange = { enabled ->
                     IslandStateRepository.updateModules(context) {

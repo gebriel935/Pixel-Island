@@ -2,6 +2,7 @@ package com.pixelisland.app
 
 import android.app.PendingIntent
 import android.graphics.Bitmap
+import android.os.SystemClock
 
 data class MediaInfo(
     val isPlaying: Boolean = false,
@@ -12,7 +13,10 @@ data class MediaInfo(
     val isSpotify: Boolean = false,
     val albumArt: Bitmap? = null,
     val durationMs: Long = 0L,
-    val positionMs: Long = 0L
+    val positionMs: Long = 0L,
+    val basePositionMs: Long = 0L,
+    val lastPositionUpdateElapsedRealtimeMs: Long = 0L,
+    val playbackSpeed: Float = 1.0f
 ) {
     val hasActiveSession: Boolean
         get() = title.isNotBlank() || isPlaying
@@ -23,6 +27,25 @@ data class MediaInfo(
         } else {
             0f
         }
+
+    fun computeCurrentPositionMs(nowElapsedRealtimeMs: Long = SystemClock.elapsedRealtime()): Long {
+        if (!isPlaying) {
+            return if (durationMs > 0L) basePositionMs.coerceIn(0L, durationMs) else basePositionMs.coerceAtLeast(0L)
+        }
+        val anchor = if (lastPositionUpdateElapsedRealtimeMs > 0L) {
+            lastPositionUpdateElapsedRealtimeMs
+        } else {
+            nowElapsedRealtimeMs
+        }
+        val elapsedDelta = (nowElapsedRealtimeMs - anchor).coerceAtLeast(0L)
+        val effectiveSpeed = if (playbackSpeed > 0f) playbackSpeed else 1.0f
+        val estimated = basePositionMs + (elapsedDelta * effectiveSpeed).toLong()
+        return if (durationMs > 0L) {
+            estimated.coerceIn(0L, durationMs)
+        } else {
+            estimated.coerceAtLeast(0L)
+        }
+    }
 }
 
 data class BatteryInfo(
@@ -30,7 +53,8 @@ data class BatteryInfo(
     val isCharging: Boolean = false,
     val powerSource: String = "Bateria",
     val temperatureCelsius: Float = 28.0f,
-    val showChargingAnimation: Boolean = false
+    val showChargingAnimation: Boolean = false,
+    val isInitialized: Boolean = false
 )
 
 data class TimerInfo(
@@ -96,6 +120,6 @@ data class IslandAppearance(
     val cornerRadiusDp: Int = 28,
     val borderWidthDp: Float = 1.5f,
     val glowAlpha: Float = 0.65f,
-    val springBounceLevel: Int = 1, // 0 = Sztywna, 1 = Sprężysta, 2 = Bardzo sprężysta
+    val springBounceLevel: Int = 1, // 0 = Klasyczna, 1 = Sprężysta, 2 = Ultra Bounce
     val accentColorHex: Long = 0xFF64B5F6L
 )
