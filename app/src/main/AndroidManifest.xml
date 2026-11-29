@@ -56,7 +56,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="dynamic_island_system_overlay_for_pixel_9a" />
+                android:value="interactive_dynamic_island_overlay" />
         </service>
 
         <service
