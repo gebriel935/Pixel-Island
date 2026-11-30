@@ -1,10 +1,10 @@
-name: Publish Pixel Island Release
+name: Build and publish Pixel Island 0.1.0
 
 on:
   push:
     branches: ["main"]
     paths:
-      - ".github/workflows/release.yml"
+      - "staging/Pixel-Island.zip"
   workflow_dispatch:
 
 permissions:
@@ -12,12 +12,14 @@ permissions:
 
 jobs:
   release:
-    name: Build and publish beta release
+    name: Sync source, build APK and publish 0.1.0
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -25,12 +27,12 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
+      - name: Install Android SDK 35
         uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
 
-      - name: Install Android SDK 35
+      - name: Install SDK platform and build tools
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle 8.11.1
@@ -38,49 +40,64 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
+      - name: Extract uploaded project files
+        run: |
+          mkdir -p /tmp/pixel-island-source
+          unzip -o staging/Pixel-Island.zip -d /tmp/pixel-island-source
+          cp -a /tmp/pixel-island-source/Pixel-Island/. .
+          rm -rf staging
+
+      - name: Set app version to 0.1.0
+        run: |
+          sed -i 's/versionCode = .*/versionCode = 4/' app/build.gradle.kts
+          sed -i 's/versionName = .*/versionName = "0.1.0"/' app/build.gradle.kts
+          sed -i 's/Version:\*\* 2.0.0[^ ]*/Version:** 0.1.0/' README.md || true
+          sed -i 's/Version:\*\* 0.0.1[^ ]*/Version:** 0.1.0/' README.md || true
+          sed -i 's/Version:\*\* 0.0.1 (Beta)/Version:** 0.1.0 (Beta)/' README.md || true
+
+      - name: Commit synchronized project
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Release Pixel Island 0.1.0"
+          git push origin HEAD:main
+
       - name: Build APK
         run: |
           gradle --no-daemon assembleDebug --stacktrace
-          cp app/build/outputs/apk/debug/app-debug.apk Pixel-Island-0.0.1-beta.apk
+          cp app/build/outputs/apk/debug/app-debug.apk Pixel-Island-0.1.0.apk
 
       - name: Create draft release and upload APK
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.0.1-beta.1
+          tag_name: v0.1.0
           target_commitish: main
-          name: Pixel Island 0.0.1 (Beta 1)
+          name: Pixel Island 0.1.0
           body: |
-            ## Pixel Island 0.0.1 (Beta 1)
+            ## Pixel Island 0.1.0
 
-            Pierwsze publiczne wydanie testowe Pixel Island.
-
-            ### Funkcje
-            - Dynamiczna wyspa z możliwością rozwijania
-            - Sterowanie odtwarzaniem muzyki i podgląd utworu
-            - Powiadomienia
-            - Timer
-            - Informacje o baterii i ładowaniu
-            - Wykrywanie połączenia urządzeń Bluetooth
-            - Personalizacja wyglądu i animacji
+            Nowe wydanie testowe Pixel Island z aktualizacją projektu z dostarczonego archiwum.
 
             ### Instalacja
-            1. Pobierz plik APK z sekcji **Assets** poniżej.
-            2. Otwórz APK na telefonie z Androidem.
-            3. Zezwól na instalację aplikacji z tej przeglądarki lub menedżera plików.
-            4. Uruchom Pixel Island i przyznaj wymagane uprawnienia.
+            1. Pobierz APK z sekcji Assets.
+            2. Otwórz plik na telefonie z Androidem.
+            3. Zezwól na instalację z używanej przeglądarki lub menedżera plików.
+            4. Uruchom aplikację i przyznaj wymagane uprawnienia.
 
             ### Ważne
-            - To wersja beta. Mogą występować błędy i problemy z kompatybilnością.
-            - Aplikacja jest rozwijana i testowana przede wszystkim na Google Pixel 9a.
-            - Nie wszystkie funkcje muszą działać identycznie na każdym urządzeniu.
+            - To wydanie beta, mogą występować błędy.
+            - Kompatybilność jest testowana przede wszystkim na Google Pixel 9a.
             - APK jest kompilacją debug, nie podpisanym wydaniem produkcyjnym.
 
             Zgłaszanie błędów: https://github.com/gebriel935/Pixel-Island/issues
-          files: Pixel-Island-0.0.1-beta.apk
+          files: Pixel-Island-0.1.0.apk
           draft: true
           prerelease: true
 
       - name: Publish release after APK upload
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit v0.0.1-beta.1 --draft=false --prerelease
+        run: gh release edit v0.1.0 --draft=false --prerelease
