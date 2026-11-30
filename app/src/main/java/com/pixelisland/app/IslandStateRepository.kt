@@ -1,6 +1,9 @@
 package com.pixelisland.app
 
 import android.content.Context
+import android.content.Intent
+import org.json.JSONArray
+import org.json.JSONObject
 import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -207,6 +210,7 @@ object IslandStateRepository {
         _recentNotifications.update { current ->
             (listOf(enriched) + current.filterNot { it.key == enriched.key }).take(6)
         }
+        persistNotificationHistory()
 
         if (_modules.value.autoExpandOnNotification) {
             _isExpanded.value = true
@@ -234,7 +238,75 @@ object IslandStateRepository {
 
     fun clearNotificationHistory() {
         _recentNotifications.value = emptyList()
+        notificationPreferences()?.edit()?.remove("recent_notifications")?.apply()
         dismissCurrentNotificationPopup()
+    }
+
+    fun openNotification(context: Context, notification: IslandNotificationInfo): Boolean {
+        try {
+            notification.contentIntent?.send()
+            if (notification.contentIntent != null) return true
+        } catch (_: Exception) {
+            // PendingIntent mogl wygasnac. Ponizej probujemy otworzyc aplikacje zrodlowa.
+        }
+        return try {
+            val launchIntent = context.packageManager.getLaunchIntentForPackage(notification.packageName)
+                ?: return false
+            launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
+            context.startActivity(launchIntent)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    @Volatile
+    private var notificationApplicationContext: Context? = null
+
+    private fun notificationPreferences() =
+        notificationApplicationContext?.getSharedPreferences("pixel_island_prefs", Context.MODE_PRIVATE)
+
+    private fun persistNotificationHistory() {
+        val prefs = notificationPreferences() ?: return
+        val array = JSONArray()
+        _recentNotifications.value.forEach { item ->
+            array.put(JSONObject().apply {
+                put("key", item.key)
+                put("appName", item.appName)
+                put("packageName", item.packageName)
+                put("title", item.title)
+                put("text", item.text)
+                put("timestamp", item.timestamp)
+            })
+        }
+        prefs.edit().putString("recent_notifications", array.toString()).apply()
+    }
+
+    private fun restoreNotificationHistory(context: Context) {
+        notificationApplicationContext = context.applicationContext
+        val raw = notificationPreferences()?.getString("recent_notifications", null) ?: return
+        try {
+            val array = JSONArray(raw)
+            val restored = mutableListOf<IslandNotificationInfo>()
+            for (index in 0 until array.length()) {
+                val item = array.optJSONObject(index) ?: continue
+                restored.add(
+                    IslandNotificationInfo(
+                        key = item.optString("key"),
+                        appName = item.optString("appName"),
+                        packageName = item.optString("packageName"),
+                        title = item.optString("title"),
+                        text = item.optString("text"),
+                        timestamp = item.optLong("timestamp"),
+                        contentIntent = null,
+                        showPopup = false
+                    )
+                )
+            }
+            _recentNotifications.value = restored.take(6)
+        } catch (_: Exception) {
+            notificationPreferences()?.edit()?.remove("recent_notifications")?.apply()
+        }
     }
 
     // --- POŁĄCZENIA PRZYCHODZĄCE I TRWAJĄCE ROZMOWY ---
@@ -502,6 +574,8 @@ object IslandStateRepository {
     // --- KONFIGURACJA I PERSONALIZACJA ---
 
     fun loadConfiguration(context: Context) {
+        notificationApplicationContext = context.applicationContext
+        restoreNotificationHistory(context)
         val prefs = context.getSharedPreferences("pixel_island_prefs", Context.MODE_PRIVATE)
         _appearance.value = IslandAppearance(
             collapsedWidthDp = prefs.getInt("collapsedWidthDp", 132),
