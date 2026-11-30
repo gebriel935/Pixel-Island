@@ -253,14 +253,9 @@ fun DynamicIslandOverlay(
                         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     }
                     if (pillMode == CollapsedPillMode.NOTIFICATION_POPUP && !isExpanded) {
-                        val pending = notification.contentIntent
-                        if (pending != null) {
-                            try {
-                                pending.send()
-                                IslandStateRepository.dismissCurrentNotificationPopup()
-                                return@combinedClickable
-                            } catch (_: Exception) {
-                            }
+                        if (IslandStateRepository.openNotification(context, notification)) {
+                            IslandStateRepository.dismissCurrentNotificationPopup()
+                            return@combinedClickable
                         }
                     }
                     if (pillMode == CollapsedPillMode.NAVIGATION_POPUP && !isExpanded) {
@@ -1341,10 +1336,8 @@ private fun ExpandedIslandDashboard(
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color(0xFF14161D))
                     .clickable {
-                        try {
-                            notification.contentIntent?.send()
+                        if (IslandStateRepository.openNotification(context, notification)) {
                             IslandStateRepository.setExpanded(false)
-                        } catch (_: Exception) {
                         }
                     }
                     .padding(horizontal = 10.dp, vertical = 4.dp),
