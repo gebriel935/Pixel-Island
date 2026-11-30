@@ -101,7 +101,9 @@ class MediaNotificationListener : NotificationListenerService() {
         }
 
         // Dla zwykłych powiadomień ignoruj powiadomienia trwające (isOngoing) oraz usługi/transport
-        if (notificationSbn.isOngoing) return
+        // Nie odrzucaj automatycznie wszystkich powiadomień ongoing: część komunikatorów
+        // może oznaczać swoje wiadomości jako trwające. Kategorie SERVICE/TRANSPORT
+        // są filtrowane osobno poniżej.
         if (category == Notification.CATEGORY_TRANSPORT ||
             category == Notification.CATEGORY_SERVICE
         ) {
