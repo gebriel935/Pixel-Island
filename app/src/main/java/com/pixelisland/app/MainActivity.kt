@@ -920,6 +920,7 @@ private fun AppearancePersonalizationTab() {
 
 @Composable
 private fun TimerStopwatchAndSimulationLabTab() {
+    val context = LocalContext.current
     val timer by IslandStateRepository.timerInfo.collectAsState()
     val stopwatch by IslandStateRepository.stopwatchInfo.collectAsState()
     val call by IslandStateRepository.callInfo.collectAsState()
