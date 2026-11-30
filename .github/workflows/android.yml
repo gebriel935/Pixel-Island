@@ -2,20 +2,22 @@ name: Build Pixel Island APK
 
 on:
   push:
-    branches: [ "main" ]
+    branches: ["main"]
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
-    name: Build debug APK
+    name: Sync source and build APK
     runs-on: ubuntu-latest
 
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -36,14 +38,51 @@ jobs:
         with:
           gradle-version: '8.11.1'
 
+      - name: Extract project files from uploaded ZIP
+        run: |
+          test -f Pixel-Island.zip
+          rm -rf /tmp/pixel-island-source
+          mkdir -p /tmp/pixel-island-source
+          unzip -q Pixel-Island.zip -d /tmp/pixel-island-source
+          SRC=/tmp/pixel-island-source/Pixel-Island
+          test -f "$SRC/app/build.gradle.kts"
+          cp "$SRC/.gitignore" .gitignore
+          cp "$SRC/README.md" README.md
+          cp "$SRC/settings.gradle.kts" settings.gradle.kts
+          cp "$SRC/build.gradle.kts" build.gradle.kts
+          cp "$SRC/gradle.properties" gradle.properties
+          rm -rf app
+          cp -a "$SRC/app" app
+          sed -i 's/versionCode = [0-9]*/versionCode = 4/' app/build.gradle.kts
+          sed -i 's/versionName = "[^"]*"/versionName = "0.1.0"/' app/build.gradle.kts
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("README.md")
+          s = p.read_text()
+          if not s.startswith("# Pixel Island 0.1.0"):
+              s = s.replace("# Pixel Island", "# Pixel Island 0.1.0 (Beta)", 1)
+          p.write_text(s)
+          PY
+
+      - name: Commit synchronized project files
+        run: |
+          if ! git diff --quiet; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add .gitignore README.md settings.gradle.kts build.gradle.kts gradle.properties app
+            git commit -m "Sync Pixel Island 0.1.0 source from uploaded ZIP"
+            git push
+          else
+            echo "Project files already match the uploaded ZIP."
+          fi
+
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug --stacktrace
 
       - name: Upload APK
-        if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: Pixel-Island-APK
+          name: Pixel-Island-0.1.0-APK
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 30
