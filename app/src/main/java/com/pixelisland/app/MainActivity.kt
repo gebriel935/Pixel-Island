@@ -1322,7 +1322,7 @@ private fun TimerStopwatchAndSimulationLabTab() {
 
             if (recentNotifications.isEmpty()) {
                 Text(
-                    text = "Brak zapisanych powiadomień w bieżącej sesji.",
+                    text = "Brak zapisanych powiadomień. Nowe zdarzenia pojawią się tutaj.",
                     color = Color.White.copy(alpha = 0.5f),
                     fontSize = 12.sp
                 )
@@ -1333,6 +1333,9 @@ private fun TimerStopwatchAndSimulationLabTab() {
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
                             .background(Color(0xFF1C202B))
+                            .clickable {
+                                IslandStateRepository.openNotification(context, item)
+                            }
                             .padding(10.dp)
                     ) {
                         Row(
