@@ -4,7 +4,6 @@ on:
   push:
     branches: ["main"]
     paths:
-      - "Pixel-Island.zip"
       - ".github/workflows/release.yml"
   workflow_dispatch:
 
@@ -13,82 +12,84 @@ permissions:
 
 jobs:
   release:
-    name: Build and publish Pixel Island 0.1.0
+    name: Build and publish Pixel Island 0.1.1
     runs-on: ubuntu-latest
+    env:
+      SIGNING_KEYSTORE_BASE64: \${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+      SIGNING_KEYSTORE_PASSWORD: \${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+      SIGNING_KEY_ALIAS: \${{ secrets.SIGNING_KEY_ALIAS }}
+      SIGNING_KEY_PASSWORD: \${{ secrets.SIGNING_KEY_PASSWORD }}
 
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check signing secrets
+        id: signing
+        shell: bash
+        run: |
+          if [[ -n "$SIGNING_KEYSTORE_BASE64" && -n "$SIGNING_KEYSTORE_PASSWORD" && -n "$SIGNING_KEY_ALIAS" && -n "$SIGNING_KEY_PASSWORD" ]]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::error::Signing secrets are missing. Configure all four repository Actions secrets, then run this workflow again."
+          fi
 
       - name: Set up JDK 17
+        if: steps.signing.outputs.available == 'true'
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Set up Android SDK
+        if: steps.signing.outputs.available == 'true'
         uses: android-actions/setup-android@v3
         with:
           packages: platform-tools
 
       - name: Install Android SDK 35
+        if: steps.signing.outputs.available == 'true'
         run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
 
       - name: Set up Gradle 8.11.1
+        if: steps.signing.outputs.available == 'true'
         uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
 
-      - name: Extract and synchronize project files
+      - name: Restore stable signing key
+        if: steps.signing.outputs.available == 'true'
+        env:
+          SIGNING_KEYSTORE_BASE64: \${{ secrets.SIGNING_KEYSTORE_BASE64 }}
         run: |
-          test -f Pixel-Island.zip
-          rm -rf /tmp/pixel-island-source
-          mkdir -p /tmp/pixel-island-source
-          unzip -q Pixel-Island.zip -d /tmp/pixel-island-source
-          SRC=/tmp/pixel-island-source/Pixel-Island
-          test -f "$SRC/app/build.gradle.kts"
-          cp "$SRC/.gitignore" .gitignore
-          cp "$SRC/README.md" README.md
-          cp "$SRC/settings.gradle.kts" settings.gradle.kts
-          cp "$SRC/build.gradle.kts" build.gradle.kts
-          cp "$SRC/gradle.properties" gradle.properties
-          rm -rf app
-          cp -a "$SRC/app" app
-          sed -i 's/versionCode = [0-9]*/versionCode = 4/' app/build.gradle.kts
-          sed -i 's/versionName = "[^"]*"/versionName = "0.1.0"/' app/build.gradle.kts
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("README.md")
-          s = p.read_text()
-          if not s.startswith("# Pixel Island 0.1.0"):
-              s = s.replace("# Pixel Island", "# Pixel Island 0.1.0 (Beta)", 1)
-          p.write_text(s)
-          PY
-          if ! git diff --quiet; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add .gitignore README.md settings.gradle.kts build.gradle.kts gradle.properties app
-            git commit -m "Sync Pixel Island 0.1.0 source from uploaded ZIP"
-            git push
-          fi
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/pixel-island-release.jks"
+          echo "SIGNING_KEYSTORE_PATH=$RUNNER_TEMP/pixel-island-release.jks" >> "$GITHUB_ENV"
 
-      - name: Build APK
+      - name: Build signed release APK
+        if: steps.signing.outputs.available == 'true'
+        env:
+          SIGNING_KEYSTORE_PASSWORD: \${{ secrets.SIGNING_KEYSTORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: \${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: \${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
-          gradle --no-daemon assembleDebug --stacktrace
-          cp app/build/outputs/apk/debug/app-debug.apk Pixel-Island-0.1.0-beta.apk
+          gradle --no-daemon assembleRelease --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk Pixel-Island-0.1.1.apk
 
-      - name: Create draft release and upload APK
+      - name: Create draft release and upload signed APK
+        if: steps.signing.outputs.available == 'true'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.0
+          tag_name: v0.1.1
           target_commitish: main
-          name: Pixel Island 0.1.0 (Beta)
+          name: Pixel Island 0.1.1 (Beta)
           body: |
-            ## Pixel Island 0.1.0 (Beta)
+            ## Pixel Island 0.1.1 (Beta)
 
-            Pierwsze wydanie nowej linii aplikacji Pixel Island, zbudowane z przesłanego archiwum projektu.
+            Wydanie z trwałym podpisem aplikacji. Kolejne wersje będą podpisywane tym samym kluczem, co umożliwi aktualizację bez odinstalowywania.
+
+            ### Ważne przy pierwszej instalacji tej wersji
+            Jeśli masz zainstalowane wcześniejsze wydanie 0.1.0 podpisane innym kluczem, Android może wymagać jednorazowego odinstalowania starej wersji. Może to usunąć dane aplikacji. Nie odinstalowuj jej, dopóki nie zdecydujesz się na migrację.
 
             ### Instalacja
             1. Pobierz APK z sekcji Assets.
@@ -96,17 +97,13 @@ jobs:
             3. Zezwól na instalację z używanej przeglądarki lub menedżera plików.
             4. Uruchom aplikację i przyznaj wymagane uprawnienia.
 
-            ### Ważne
-            - To wersja beta, więc mogą występować błędy.
-            - APK jest kompilacją debug, nie podpisanym wydaniem produkcyjnym.
-            - Kompatybilność i wszystkie funkcje wymagają testów na urządzeniach.
-
             Zgłaszanie błędów: https://github.com/gebriel935/Pixel-Island/issues
-          files: Pixel-Island-0.1.0-beta.apk
+          files: Pixel-Island-0.1.1.apk
           draft: true
           prerelease: true
 
       - name: Publish release after APK upload
+        if: steps.signing.outputs.available == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release edit v0.1.0 --draft=false --prerelease
+          GH_TOKEN: \${{ secrets.GITHUB_TOKEN }}
+        run: gh release edit v0.1.1 --draft=false --prerelease
