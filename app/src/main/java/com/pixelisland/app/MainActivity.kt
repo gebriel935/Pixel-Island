@@ -31,9 +31,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BatteryChargingFull
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -90,7 +92,6 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         IslandStateRepository.loadConfiguration(this)
         requestNeededRuntimePermissions()
-        restoreOverlayServiceIfEnabled()
 
         setContent {
             MaterialTheme(
@@ -106,25 +107,12 @@ class MainActivity : ComponentActivity() {
                     onToggleOverlayService = { shouldRun ->
                         val intent = Intent(this, IslandOverlayService::class.java)
                         if (shouldRun && (Settings.canDrawOverlays(this) || isAccessibilityServiceEnabled(this))) {
-                            IslandStateRepository.setUserServiceEnabled(this, true)
-                            runCatching { startForegroundService(intent) }
+                            startForegroundService(intent)
                         } else {
-                            IslandStateRepository.setUserServiceEnabled(this, false)
-                            runCatching { stopService(intent) }
+                            stopService(intent)
                         }
                     }
                 )
-            }
-        }
-    }
-
-    private fun restoreOverlayServiceIfEnabled() {
-        if (IslandStateRepository.isUserServiceEnabledInPrefs(this) &&
-            !IslandStateRepository.isServiceRunning.value &&
-            (Settings.canDrawOverlays(this) || isAccessibilityServiceEnabled(this))
-        ) {
-            runCatching {
-                startForegroundService(Intent(this, IslandOverlayService::class.java))
             }
         }
     }
@@ -148,6 +136,13 @@ class MainActivity : ComponentActivity() {
             ) {
                 permissionsToAsk.add(Manifest.permission.BLUETOOTH_CONNECT)
             }
+        }
+        if (ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.READ_PHONE_STATE
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            permissionsToAsk.add(Manifest.permission.READ_PHONE_STATE)
         }
         if (permissionsToAsk.isNotEmpty()) {
             runtimePermissionsLauncher.launch(permissionsToAsk.toTypedArray())
@@ -177,6 +172,9 @@ fun PixelIslandAppShell(
     var hasBluetoothConnect by remember {
         mutableStateOf(checkBluetoothConnectPermission(context))
     }
+    var hasPhoneStatePermission by remember {
+        mutableStateOf(checkPhoneStatePermission(context))
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
@@ -186,7 +184,7 @@ fun PixelIslandAppShell(
                 hasNotificationListener =
                     isNotificationListenerEnabled(context.packageName, context)
                 hasBluetoothConnect = checkBluetoothConnectPermission(context)
-                IslandStateRepository.syncInitialBatteryState(context)
+                hasPhoneStatePermission = checkPhoneStatePermission(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -218,7 +216,7 @@ fun PixelIslandAppShell(
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
                     icon = { Icon(Icons.Default.Timer, contentDescription = null) },
-                    label = { Text("Timer i Testy") }
+                    label = { Text("Czas i Testy") }
                 )
             }
         }
@@ -240,11 +238,12 @@ fun PixelIslandAppShell(
                     hasAccessibilityService = hasAccessibilityService,
                     hasNotificationListener = hasNotificationListener,
                     hasBluetoothConnect = hasBluetoothConnect,
+                    hasPhoneStatePermission = hasPhoneStatePermission,
                     onRequestRuntimePermissions = onRequestRuntimePermissions,
                     onToggleOverlayService = onToggleOverlayService
                 )
                 1 -> AppearancePersonalizationTab()
-                2 -> TimerAndSimulationLabTab()
+                2 -> TimerStopwatchAndSimulationLabTab()
             }
 
             Spacer(modifier = Modifier.height(24.dp))
@@ -309,7 +308,7 @@ private fun PremiumHeaderBanner() {
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = if (isServiceRunning) {
-                        "Nakładka systemowa działa wokół przedniego aparatu"
+                        "Nakładka działa wokół przedniej kamery na pasku statusu"
                     } else {
                         "Włącz usługę poniżej, aby aktywować Dynamic Island"
                     },
@@ -333,6 +332,7 @@ private fun DashboardAndModulesTab(
     hasAccessibilityService: Boolean,
     hasNotificationListener: Boolean,
     hasBluetoothConnect: Boolean,
+    hasPhoneStatePermission: Boolean,
     onRequestRuntimePermissions: () -> Unit,
     onToggleOverlayService: (Boolean) -> Unit
 ) {
@@ -342,6 +342,8 @@ private fun DashboardAndModulesTab(
     val media by IslandStateRepository.mediaInfo.collectAsState()
     val battery by IslandStateRepository.batteryInfo.collectAsState()
     val bluetooth by IslandStateRepository.bluetoothInfo.collectAsState()
+    val call by IslandStateRepository.callInfo.collectAsState()
+    val navigation by IslandStateRepository.navigationInfo.collectAsState()
 
     // Karta główna włącznika i uprawnień
     Card(
@@ -361,18 +363,16 @@ private fun DashboardAndModulesTab(
             )
 
             PermissionStatusRow(
-                title = "Kliki przy kamerze (Usługa dostępności)",
+                title = "Warstwa paska statusu (Usługa dostępności)",
                 subtitle = if (hasAccessibilityService) {
-                    "Aktywna • Wyspa może używać warstwy dostępności"
+                    "Aktywna (TYPE_ACCESSIBILITY_OVERLAY) • Pełna klikalność przy kamerze"
                 } else {
-                    "Włącz, aby przetestować klikalność wyspy na pasku statusu"
+                    "WYMAGANE na Androidzie 17, by dotyk działał na pasku statusu wokół kamery"
                 },
                 isGranted = hasAccessibilityService,
-                buttonLabel = if (hasAccessibilityService) "Aktywna" else "Włącz",
+                buttonLabel = if (hasAccessibilityService) "Aktywne" else "Włącz",
                 onClick = {
-                    runCatching {
-                        context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-                    }
+                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                 }
             )
 
@@ -390,37 +390,35 @@ private fun DashboardAndModulesTab(
                         Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                         Uri.parse("package:${context.packageName}")
                     )
-                    runCatching { context.startActivity(intent) }
+                    context.startActivity(intent)
                 }
             )
 
             PermissionStatusRow(
-                title = "Spotify, MediaSession i Powiadomienia",
+                title = "Spotify, Rozmowy, Nawigacja i Powiadomienia",
                 subtitle = if (hasNotificationListener) {
-                    "Dostęp do sesji audio i powiadomień aktywny"
+                    "Dostęp do MediaSession, połączeń, Google Maps i powiadomień aktywny"
                 } else {
-                    "Wymagane dla Spotify oraz podglądu wiadomości"
+                    "Wymagane dla Spotify, rozmów, Google Maps i wiadomości"
                 },
                 isGranted = hasNotificationListener,
                 buttonLabel = if (hasNotificationListener) "Gotowe" else "Przyznaj",
                 onClick = {
-                    runCatching {
-                        context.startActivity(
-                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                        )
-                    }
+                    context.startActivity(
+                        Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                    )
                 }
             )
 
             PermissionStatusRow(
-                title = "Słuchawki Bluetooth (BLUETOOTH_CONNECT)",
-                subtitle = if (hasBluetoothConnect) {
-                    "Wykrywanie nazwy i baterii słuchawek aktywne"
+                title = "Bluetooth i Stan połączeń telefonicznych",
+                subtitle = if (hasBluetoothConnect && hasPhoneStatePermission) {
+                    "Uprawnienia BLUETOOTH_CONNECT i READ_PHONE_STATE aktywne"
                 } else {
-                    "Wymagane na Androidzie 12–17 dla słuchawek"
+                    "Wymagane do wykrywania słuchawek i końca połączeń komórkowych"
                 },
-                isGranted = hasBluetoothConnect,
-                buttonLabel = if (hasBluetoothConnect) "OK" else "Zezwól",
+                isGranted = hasBluetoothConnect && hasPhoneStatePermission,
+                buttonLabel = if (hasBluetoothConnect && hasPhoneStatePermission) "OK" else "Zezwól",
                 onClick = onRequestRuntimePermissions
             )
 
@@ -440,7 +438,7 @@ private fun DashboardAndModulesTab(
                     )
                     Text(
                         text = if (isServiceRunning) {
-                            "Działa w tle • Dotknij wyspy, aby ją rozwinąć"
+                            "Działa w tle • Dotknij wyspy przy kamerze, aby ją rozwinąć"
                         } else {
                             "Zatrzymana"
                         },
@@ -456,7 +454,7 @@ private fun DashboardAndModulesTab(
                                 Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                                 Uri.parse("package:${context.packageName}")
                             )
-                            runCatching { context.startActivity(intent) }
+                            context.startActivity(intent)
                         } else {
                             onToggleOverlayService(enabled)
                         }
@@ -487,11 +485,33 @@ private fun DashboardAndModulesTab(
                 icon = Icons.Default.MusicNote,
                 title = "Sesja audio / Spotify",
                 value = if (media.hasActiveSession) {
-                    "${media.title} — ${media.artist}"
+                    "${media.title} — ${media.artist} (${media.formattedPosition()}/${media.formattedDuration()})"
                 } else {
                     "Brak aktywnego odtwarzania"
                 },
                 tint = Color(0xFF1DB954)
+            )
+
+            TelemetryBadgeRow(
+                icon = Icons.Default.Call,
+                title = "Status połączeń telefonicznych / VoIP",
+                value = when {
+                    call.isIncoming -> "Przychodzące: ${call.callerName} (${call.appName})"
+                    call.isOngoing -> "Trwa rozmowa: ${call.callerName} • ${call.formattedDuration()}"
+                    else -> "Brak aktywnego połączenia"
+                },
+                tint = Color(0xFF00E676)
+            )
+
+            TelemetryBadgeRow(
+                icon = Icons.Default.Navigation,
+                title = "Nawigacja Google Maps",
+                value = if (navigation.isActive) {
+                    "${navigation.distanceToTurn} • ${navigation.instruction}"
+                } else {
+                    "Brak aktywnej trasy turn-by-turn"
+                },
+                tint = Color(0xFF4285F4)
             )
 
             TelemetryBadgeRow(
@@ -533,8 +553,30 @@ private fun DashboardAndModulesTab(
             )
 
             ModuleToggleRow(
+                title = "Moduł połączeń przychodzących i rozmów",
+                subtitle = "Odbieranie/odrzucanie rozmów i licznik czasu trwania na wyspie",
+                checked = modules.enableCallModule,
+                onCheckedChange = { enabled ->
+                    IslandStateRepository.updateModules(context) {
+                        it.copy(enableCallModule = enabled)
+                    }
+                }
+            )
+
+            ModuleToggleRow(
+                title = "Moduł nawigacji Google Maps",
+                subtitle = "Wskazówki zakrętów, dystans, ikona manewru i ETA na wyspie",
+                checked = modules.enableNavigationModule,
+                onCheckedChange = { enabled ->
+                    IslandStateRepository.updateModules(context) {
+                        it.copy(enableNavigationModule = enabled)
+                    }
+                }
+            )
+
+            ModuleToggleRow(
                 title = "Moduł Spotify i MediaSession",
-                subtitle = "Okładka albumu, equalizer, pasek czasu i sterowanie muzyką",
+                subtitle = "Okładka albumu, interaktywny pasek przewijania, gesty swipe i equalizer",
                 checked = modules.enableMediaModule,
                 onCheckedChange = { enabled ->
                     IslandStateRepository.updateModules(context) {
@@ -555,6 +597,28 @@ private fun DashboardAndModulesTab(
             )
 
             ModuleToggleRow(
+                title = "Moduł Timera (Minutnika)",
+                subtitle = "Odliczanie czasu w dół z alarmem i szybkim +1 min",
+                checked = modules.enableTimerModule,
+                onCheckedChange = { enabled ->
+                    IslandStateRepository.updateModules(context) {
+                        it.copy(enableTimerModule = enabled)
+                    }
+                }
+            )
+
+            ModuleToggleRow(
+                title = "Moduł Stopera",
+                subtitle = "Osobny pomiar czasu z dokładnością 0.01 s i międzyczasami",
+                checked = modules.enableStopwatchModule,
+                onCheckedChange = { enabled ->
+                    IslandStateRepository.updateModules(context) {
+                        it.copy(enableStopwatchModule = enabled)
+                    }
+                }
+            )
+
+            ModuleToggleRow(
                 title = "Moduł słuchawek Bluetooth",
                 subtitle = "Animacja połączenia i stan baterii słuchawek",
                 checked = modules.enableBluetoothModule,
@@ -567,7 +631,7 @@ private fun DashboardAndModulesTab(
 
             ModuleToggleRow(
                 title = "Moduł powiadomień przychodzących",
-                subtitle = "Wyskakujący podgląd wiadomości bezpośrednio na wyspie",
+                subtitle = "Wyskakujący podgląd wiadomości z gestem swipe do odrzucenia",
                 checked = modules.enableNotificationsModule,
                 onCheckedChange = { enabled ->
                     IslandStateRepository.updateModules(context) {
@@ -600,7 +664,7 @@ private fun DashboardAndModulesTab(
 
             ModuleToggleRow(
                 title = "Wibracje haptyczne (Haptic Feedback)",
-                subtitle = "Delikatny impuls przy dotknięciu i przytrzymaniu wyspy",
+                subtitle = "Delikatny impuls przy dotknięciu, przewijaniu i gestach na wyspie",
                 checked = modules.enableHapticFeedback,
                 onCheckedChange = { enabled ->
                     IslandStateRepository.updateModules(context) {
@@ -669,7 +733,7 @@ private fun AppearancePersonalizationTab() {
                                 collapsedWidthDp = 160,
                                 collapsedHeightDp = 40,
                                 expandedWidthDp = 376,
-                                expandedHeightDp = 224,
+                                expandedHeightDp = 236,
                                 cameraDeadZoneDp = 34
                             )
                         }
@@ -756,9 +820,9 @@ private fun AppearancePersonalizationTab() {
             )
 
             LabeledSlider(
-                label = "Wysokość rozwiniętego panelu: ${appearance.expandedHeightDp} dp",
+                label = "Bazowa wysokość rozwiniętego panelu: ${appearance.expandedHeightDp} dp",
                 value = appearance.expandedHeightDp.toFloat(),
-                valueRange = 170f..260f,
+                valueRange = 180f..270f,
                 onValueChange = { v ->
                     IslandStateRepository.updateAppearance(context) {
                         it.copy(expandedHeightDp = v.toInt())
@@ -855,11 +919,14 @@ private fun AppearancePersonalizationTab() {
 }
 
 @Composable
-private fun TimerAndSimulationLabTab() {
+private fun TimerStopwatchAndSimulationLabTab() {
     val timer by IslandStateRepository.timerInfo.collectAsState()
+    val stopwatch by IslandStateRepository.stopwatchInfo.collectAsState()
+    val call by IslandStateRepository.callInfo.collectAsState()
+    val navigation by IslandStateRepository.navigationInfo.collectAsState()
     val recentNotifications by IslandStateRepository.recentNotifications.collectAsState()
 
-    // Karta Timera
+    // 1. Karta Timera (Minutnika)
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF14171F)),
         shape = RoundedCornerShape(22.dp),
@@ -870,7 +937,7 @@ private fun TimerAndSimulationLabTab() {
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Text(
-                text = "Sterowanie Timerem na wyspie",
+                text = "1. Minutnik (Timer odliczający w dół)",
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
                 fontSize = 16.sp
@@ -901,7 +968,7 @@ private fun TimerAndSimulationLabTab() {
                         text = if (timer.isFinishedAlert) {
                             "Alarm: Czas minął!"
                         } else {
-                            "Odliczanie: ${timer.formattedTime()}"
+                            "Pozostało: ${timer.formattedTime()}"
                         },
                         color = if (timer.isFinishedAlert) Color(0xFFFF5252) else Color(0xFFFFB74D),
                         fontWeight = FontWeight.Bold,
@@ -923,7 +990,114 @@ private fun TimerAndSimulationLabTab() {
         }
     }
 
-    // Centrum Testowe (symulacja wszystkich stanów bez czekania na zdarzenia zewnętrzne)
+    // 2. Karta Osobnego Stopera (Start / Pauza / Międzyczas / Reset)
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF14171F)),
+        shape = RoundedCornerShape(22.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "2. Osobny Stoper (Start / Pauza / Reset)",
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+                Text(
+                    text = stopwatch.formattedPrecise(),
+                    color = Color(0xFF00E5FF),
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.ExtraBold
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = { IslandStateRepository.toggleStopwatch() },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (stopwatch.isRunning) Color(0xFFFFB74D) else Color(0xFF00E5FF)
+                    ),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = if (stopwatch.isRunning) "Pauza" else if (stopwatch.elapsedMillis > 0L) "Wznów" else "Start",
+                        color = Color.Black,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = { IslandStateRepository.recordStopwatchLap() },
+                    enabled = stopwatch.isActive,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Międzyczas")
+                }
+
+                OutlinedButton(
+                    onClick = { IslandStateRepository.resetStopwatch() },
+                    enabled = stopwatch.isActive,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Reset")
+                }
+            }
+
+            if (stopwatch.laps.isNotEmpty()) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF1A1F2B))
+                        .padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        text = "Zapisane międzyczasy:",
+                        color = Color.White.copy(alpha = 0.7f),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    stopwatch.laps.forEachIndexed { idx, lapMs ->
+                        val totalSeconds = (lapMs / 1000L).toInt()
+                        val mins = totalSeconds / 60
+                        val secs = totalSeconds % 60
+                        val hundredths = ((lapMs % 1000L) / 10L).toInt()
+                        val formatted = "%02d:%02d.%02d".format(mins, secs, hundredths)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "Okrążenie #${stopwatch.laps.size - idx}",
+                                color = Color.White.copy(alpha = 0.8f),
+                                fontSize = 12.sp
+                            )
+                            Text(
+                                text = formatted,
+                                color = Color(0xFF00E5FF),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Centrum Testowe (symulacja wszystkich stanów bez czekania na zdarzenia zewnętrzne)
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF14171F)),
         shape = RoundedCornerShape(22.dp),
@@ -934,16 +1108,100 @@ private fun TimerAndSimulationLabTab() {
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
-                text = "Centrum symulacji zdarzeń (Live Preview)",
+                text = "3. Centrum symulacji zdarzeń (Live Preview)",
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
                 fontSize = 16.sp
             )
             Text(
-                text = "Przetestuj natychmiast wszystkie animacje wyspy Pixel Island:",
+                text = "Przetestuj natychmiast połączenia, nawigację Google Maps, Spotify i powiadomienia:",
                 color = Color.White.copy(alpha = 0.65f),
                 fontSize = 12.sp
             )
+
+            // Symulacja połączenia przychodzącego i trwającej rozmowy
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = {
+                        IslandStateRepository.updateCallState(
+                            CallInfo(
+                                key = "sim_call",
+                                status = IslandCallStatus.INCOMING,
+                                callerName = "Marek Kowalski",
+                                callerSubtitle = "Połączenie przychodzące • Telefon Google",
+                                appName = "Telefon",
+                                packageName = "com.google.android.dialer",
+                                isSimulation = true
+                            )
+                        )
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF00E676)),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.Call, contentDescription = null, tint = Color.Black)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        "Symuluj połączenie",
+                        color = Color.Black,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                }
+
+                if (call.isActive) {
+                    OutlinedButton(
+                        onClick = { IslandStateRepository.clearCallState() },
+                        modifier = Modifier.weight(0.7f)
+                    ) {
+                        Text("Zakończ rozmowę", fontSize = 12.sp)
+                    }
+                }
+            }
+
+            // Symulacja wskazówek nawigacyjnych Google Maps
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = {
+                        IslandStateRepository.updateNavigation(
+                            NavigationInfo(
+                                key = "sim_gmaps",
+                                isActive = true,
+                                instruction = "Skręć w prawo w: Aleje Jerozolimskie",
+                                distanceToTurn = "250 m",
+                                etaSummary = "12 min • 4,8 km • Przyjazd 16:45",
+                                packageName = MediaNotificationListener.GOOGLE_MAPS_PACKAGE,
+                                showTurnPopup = true
+                            )
+                        )
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF4285F4)),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Icon(Icons.Default.Navigation, contentDescription = null, tint = Color.White)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        "Symuluj nawigację Google Maps",
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp
+                    )
+                }
+
+                if (navigation.isActive) {
+                    OutlinedButton(
+                        onClick = { IslandStateRepository.clearNavigation() },
+                        modifier = Modifier.weight(0.6f)
+                    ) {
+                        Text("Wyłącz trasę", fontSize = 12.sp)
+                    }
+                }
+            }
 
             Button(
                 onClick = {
@@ -966,9 +1224,10 @@ private fun TimerAndSimulationLabTab() {
                 Icon(Icons.Default.MusicNote, contentDescription = null, tint = Color.Black)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    "Symuluj odtwarzanie utworu w Spotify",
+                    "Symuluj odtwarzanie utworu w Spotify (z żywym paskiem czasu)",
                     color = Color.Black,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 12.sp
                 )
             }
 
@@ -1233,13 +1492,12 @@ private fun LabeledSlider(
 
 private fun isAccessibilityServiceEnabled(context: Context): Boolean {
     if (IslandAccessibilityService.activeInstance != null) return true
+    val expectedComponent = "${context.packageName}/${IslandAccessibilityService::class.java.canonicalName}"
+    val expectedShort = "${context.packageName}/.IslandAccessibilityService"
     val enabledServices = Settings.Secure.getString(
         context.contentResolver,
         Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
     ) ?: return false
-    val expectedComponent =
-        "${context.packageName}/${IslandAccessibilityService::class.java.canonicalName}"
-    val expectedShort = "${context.packageName}/.IslandAccessibilityService"
     return enabledServices.contains(expectedComponent) || enabledServices.contains(expectedShort)
 }
 
@@ -1263,4 +1521,11 @@ private fun checkBluetoothConnectPermission(context: Context): Boolean {
     } else {
         true
     }
+}
+
+private fun checkPhoneStatePermission(context: Context): Boolean {
+    return ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.READ_PHONE_STATE
+    ) == PackageManager.PERMISSION_GRANTED
 }

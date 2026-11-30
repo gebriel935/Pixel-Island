@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Uprawnienie do rysowania prawdziwej nakładki WindowManager -->
+    <!-- Uprawnienie do rysowania nakładki WindowManager -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <!-- Uprawnienia dla usługi pierwszego planu (Android 14 - 17) -->
@@ -9,21 +9,23 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- Autostart nakładki po ponownym uruchomieniu telefonu -->
-    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-
     <!-- Uprawnienia do obsługi słuchawek Bluetooth -->
     <uses-permission android:name="android.permission.BLUETOOTH" />
     <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" />
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
+    <!-- Uprawnienie do odczytu stanu połączeń telefonicznych (wsparcie dla modułu rozmów) -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
+
     <!-- Wibracje haptyczne przy interakcji z wyspą -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
-    <!-- Widoczność pakietów dla otwierania Spotify i odczytu nazw aplikacji powiadomień -->
+    <!-- Widoczność pakietów dla Spotify, Google Maps, Telefonu Google i komunikatorów -->
     <queries>
         <package android:name="com.spotify.music" />
         <package android:name="com.google.android.apps.youtube.music" />
+        <package android:name="com.google.android.apps.maps" />
+        <package android:name="com.google.android.dialer" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
         </intent>
@@ -52,13 +54,13 @@
             android:name=".IslandOverlayService"
             android:enabled="true"
             android:exported="false"
-            android:stopWithTask="false"
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Displays an interactive Dynamic Island-style overlay near the device front camera." />
+                android:value="dynamic_island_system_overlay_for_pixel_9a" />
         </service>
 
+        <!-- Usługa dostępności zapewniająca warstwę TYPE_ACCESSIBILITY_OVERLAY powyżej TYPE_STATUS_BAR -->
         <service
             android:name=".IslandAccessibilityService"
             android:enabled="true"
@@ -83,16 +85,6 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
-
-        <receiver
-            android:name=".BootCompletedReceiver"
-            android:enabled="true"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
-            </intent-filter>
-        </receiver>
 
     </application>
 

@@ -1,0 +1,23 @@
+# Pliki budowania Gradle i Android Studio
+*.iml
+.gradle/
+/local.properties
+/.idea/
+.DS_Store
+/build/
+/captures/
+.externalNativeBuild/
+.cxx/
+local.properties
+
+# Wygenerowane pliki APK / AAB
+*.apk
+*.ap_
+*.aab
+
+# Pliki kluczy podpisywania
+*.jks
+*.keystore
+
+# Pliki logów
+*.log

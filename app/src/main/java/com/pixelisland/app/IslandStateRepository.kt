@@ -1,9 +1,6 @@
 package com.pixelisland.app
 
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
-import android.os.BatteryManager
 import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -17,27 +14,25 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 object IslandStateRepository {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     private var timerJob: Job? = null
-    private var timerTargetElapsedRealtimeMs: Long = 0L
-    private var timerPausedRemainingMs: Long = 0L
-
-    private var mediaProgressJob: Job? = null
-    private var lastRawMediaInfo: MediaInfo = MediaInfo()
-
+    private var stopwatchJob: Job? = null
+    private var callDurationJob: Job? = null
+    private var mediaProgressTickerJob: Job? = null
     private var chargingPopupJob: Job? = null
     private var bluetoothPopupJob: Job? = null
     private var notificationPopupJob: Job? = null
+    private var navigationPopupJob: Job? = null
+
+    private var stopwatchBaseRealtimeMs: Long = 0L
+    private var stopwatchAccumulatedMs: Long = 0L
 
     private val _isServiceRunning = MutableStateFlow(false)
     val isServiceRunning: StateFlow<Boolean> = _isServiceRunning.asStateFlow()
 
     private val _isAccessibilityOverlayReady = MutableStateFlow(false)
     val isAccessibilityOverlayReady: StateFlow<Boolean> = _isAccessibilityOverlayReady.asStateFlow()
-
-    private val _isUserServiceEnabled = MutableStateFlow(false)
-    val isUserServiceEnabled: StateFlow<Boolean> = _isUserServiceEnabled.asStateFlow()
 
     private val _isExpanded = MutableStateFlow(false)
     val isExpanded: StateFlow<Boolean> = _isExpanded.asStateFlow()
@@ -50,6 +45,15 @@ object IslandStateRepository {
 
     private val _timerInfo = MutableStateFlow(TimerInfo())
     val timerInfo: StateFlow<TimerInfo> = _timerInfo.asStateFlow()
+
+    private val _stopwatchInfo = MutableStateFlow(StopwatchInfo())
+    val stopwatchInfo: StateFlow<StopwatchInfo> = _stopwatchInfo.asStateFlow()
+
+    private val _callInfo = MutableStateFlow(CallInfo())
+    val callInfo: StateFlow<CallInfo> = _callInfo.asStateFlow()
+
+    private val _navigationInfo = MutableStateFlow(NavigationInfo())
+    val navigationInfo: StateFlow<NavigationInfo> = _navigationInfo.asStateFlow()
 
     private val _bluetoothInfo = MutableStateFlow(BluetoothHeadsetInfo())
     val bluetoothInfo: StateFlow<BluetoothHeadsetInfo> = _bluetoothInfo.asStateFlow()
@@ -69,11 +73,7 @@ object IslandStateRepository {
     var onPlayPauseCommand: (() -> Unit)? = null
     var onNextCommand: (() -> Unit)? = null
     var onPreviousCommand: (() -> Unit)? = null
-    var onRefreshMediaRequested: (() -> Unit)? = null
-
-    fun setAccessibilityOverlayReady(ready: Boolean) {
-        _isAccessibilityOverlayReady.value = ready
-    }
+    var onSeekToCommand: ((Long) -> Unit)? = null
 
     fun setServiceRunning(running: Boolean) {
         _isServiceRunning.value = running
@@ -82,17 +82,8 @@ object IslandStateRepository {
         }
     }
 
-    fun setUserServiceEnabled(context: Context, enabled: Boolean) {
-        _isUserServiceEnabled.value = enabled
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean(KEY_USER_SERVICE_ENABLED, enabled)
-            .apply()
-    }
-
-    fun isUserServiceEnabledInPrefs(context: Context): Boolean {
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .getBoolean(KEY_USER_SERVICE_ENABLED, false)
+    fun setAccessibilityOverlayReady(ready: Boolean) {
+        _isAccessibilityOverlayReady.value = ready
     }
 
     fun toggleExpanded() {
@@ -103,131 +94,68 @@ object IslandStateRepository {
         _isExpanded.value = expanded
     }
 
+    // --- MEDIA & SPOTIFY ---
+
     fun updateMedia(info: MediaInfo) {
-        val now = SystemClock.elapsedRealtime()
-        val normalized = info.copy(
-            basePositionMs = info.positionMs.coerceAtLeast(0L),
-            lastPositionUpdateElapsedRealtimeMs = if (info.lastPositionUpdateElapsedRealtimeMs > 0L) {
-                info.lastPositionUpdateElapsedRealtimeMs
-            } else {
-                now
-            }
-        ).let { withAnchor ->
-            withAnchor.copy(positionMs = withAnchor.computeCurrentPositionMs(now))
-        }
-
-        lastRawMediaInfo = normalized
-
         if (!_modules.value.enableMediaModule) {
-            mediaProgressJob?.cancel()
+            mediaProgressTickerJob?.cancel()
             _mediaInfo.value = MediaInfo()
             return
         }
-
-        _mediaInfo.value = normalized
-        manageMediaProgressTicker()
+        _mediaInfo.value = info
+        syncMediaProgressTicker()
     }
 
-    private fun manageMediaProgressTicker() {
-        mediaProgressJob?.cancel()
+    fun seekMediaToFraction(fraction: Float) {
         val current = _mediaInfo.value
-        if (!current.isPlaying || !_modules.value.enableMediaModule) return
+        if (current.durationMs <= 0L) return
+        val targetMs = (current.durationMs * fraction.coerceIn(0f, 1f)).toLong()
+        _mediaInfo.update { it.copy(positionMs = targetMs) }
+        onSeekToCommand?.invoke(targetMs)
+    }
 
-        mediaProgressJob = scope.launch {
-            while (_mediaInfo.value.isPlaying && _modules.value.enableMediaModule) {
-                delay(1000L)
-                _mediaInfo.update { active ->
-                    if (!active.isPlaying) {
-                        active
-                    } else {
-                        val updatedPos = active.computeCurrentPositionMs(SystemClock.elapsedRealtime())
-                        if (updatedPos != active.positionMs) {
-                            active.copy(positionMs = updatedPos)
-                        } else {
-                            active
-                        }
-                    }
+    private fun syncMediaProgressTicker() {
+        mediaProgressTickerJob?.cancel()
+        val current = _mediaInfo.value
+        if (!current.isPlaying || current.durationMs <= 0L) return
+
+        mediaProgressTickerJob = scope.launch {
+            var lastTick = SystemClock.elapsedRealtime()
+            while (_mediaInfo.value.isPlaying && _mediaInfo.value.durationMs > 0L) {
+                delay(1000)
+                val now = SystemClock.elapsedRealtime()
+                val delta = (now - lastTick).coerceAtLeast(0L)
+                lastTick = now
+                _mediaInfo.update { media ->
+                    if (!media.isPlaying) media
+                    else media.copy(
+                        positionMs = (media.positionMs + delta).coerceAtMost(media.durationMs)
+                    )
                 }
             }
         }
     }
 
-    fun syncInitialBatteryState(context: Context) {
-        val stickyIntent = runCatching {
-            context.applicationContext.registerReceiver(
-                null,
-                IntentFilter(Intent.ACTION_BATTERY_CHANGED)
-            )
-        }.getOrNull()
-
-        if (stickyIntent != null) {
-            val level = stickyIntent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
-            val scale = stickyIntent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-            val status = stickyIntent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
-            val plugged = stickyIntent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
-            val tempTenths = stickyIntent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 280)
-
-            val isCharging = status == BatteryManager.BATTERY_STATUS_CHARGING ||
-                status == BatteryManager.BATTERY_STATUS_FULL
-            val batteryPct = if (level >= 0 && scale > 0) {
-                ((level * 100) / scale).coerceIn(0, 100)
-            } else {
-                100
-            }
-
-            val powerSource = when (plugged) {
-                BatteryManager.BATTERY_PLUGGED_AC -> "Szybkie ładowanie AC"
-                BatteryManager.BATTERY_PLUGGED_USB -> "Port USB-C"
-                BatteryManager.BATTERY_PLUGGED_WIRELESS -> "Ładowanie Qi"
-                else -> "Bateria"
-            }
-
-            updateBattery(
-                level = batteryPct,
-                isCharging = isCharging,
-                powerSource = powerSource,
-                temperatureCelsius = tempTenths / 10f,
-                allowPopupAnimation = false
-            )
-        }
-    }
+    // --- BATERIA ---
 
     fun updateBattery(
         level: Int,
         isCharging: Boolean,
         powerSource: String = "AC",
-        temperatureCelsius: Float = 29.0f,
-        allowPopupAnimation: Boolean = true
+        temperatureCelsius: Float = 29.0f
     ) {
-        val previous = _batteryInfo.value
-        val wasInitialized = previous.isInitialized
-        val wasCharging = previous.isCharging
-        val safeLevel = level.coerceIn(0, 100)
-
-        val shouldTriggerAnimation = allowPopupAnimation &&
-            _modules.value.enableBatteryModule &&
-            wasInitialized &&
-            isCharging &&
-            !wasCharging
-
-        if (!isCharging) {
-            chargingPopupJob?.cancel()
-        }
+        val wasCharging = _batteryInfo.value.isCharging
+        val shouldAnimate = _modules.value.enableBatteryModule && isCharging && !wasCharging
 
         _batteryInfo.value = BatteryInfo(
-            level = safeLevel,
+            level = level,
             isCharging = isCharging,
-            powerSource = if (isCharging && powerSource == "Bateria") "Ładowanie" else powerSource,
+            powerSource = powerSource,
             temperatureCelsius = temperatureCelsius,
-            showChargingAnimation = if (!isCharging) {
-                false
-            } else {
-                shouldTriggerAnimation || previous.showChargingAnimation
-            },
-            isInitialized = true
+            showChargingAnimation = shouldAnimate || _batteryInfo.value.showChargingAnimation
         )
 
-        if (shouldTriggerAnimation) {
+        if (shouldAnimate) {
             triggerChargingShowcase()
         }
     }
@@ -236,38 +164,13 @@ object IslandStateRepository {
         if (!_modules.value.enableBatteryModule) return
         chargingPopupJob?.cancel()
         chargingPopupJob = scope.launch {
-            _batteryInfo.update { it.copy(showChargingAnimation = true, isInitialized = true) }
-            delay(4000L)
+            _batteryInfo.update { it.copy(showChargingAnimation = true) }
+            delay(4000)
             _batteryInfo.update { it.copy(showChargingAnimation = false) }
         }
     }
 
-    fun syncSilentBluetoothState(
-        connected: Boolean,
-        deviceName: String,
-        batteryLevel: Int = -1
-    ) {
-        if (!_modules.value.enableBluetoothModule) {
-            _bluetoothInfo.value = BluetoothHeadsetInfo()
-            return
-        }
-        val current = _bluetoothInfo.value
-        val resolvedName = deviceName.ifBlank {
-            current.deviceName.ifBlank { "Słuchawki Bluetooth" }
-        }
-        val resolvedBattery = if (batteryLevel in 0..100) {
-            batteryLevel
-        } else if (connected) {
-            current.batteryLevel
-        } else {
-            -1
-        }
-        _bluetoothInfo.value = current.copy(
-            isConnected = connected,
-            deviceName = if (connected) resolvedName else "",
-            batteryLevel = resolvedBattery
-        )
-    }
+    // --- BLUETOOTH ---
 
     fun onBluetoothHeadsetEvent(
         connected: Boolean,
@@ -275,46 +178,26 @@ object IslandStateRepository {
         batteryLevel: Int = -1
     ) {
         if (!_modules.value.enableBluetoothModule) return
-        val current = _bluetoothInfo.value
-        val resolvedName = deviceName.ifBlank {
-            current.deviceName.ifBlank { "Słuchawki Bluetooth" }
-        }
-        val resolvedBattery = if (batteryLevel in 0..100) {
-            batteryLevel
-        } else if (connected && current.deviceName == resolvedName) {
-            current.batteryLevel
-        } else {
-            -1
-        }
-
         bluetoothPopupJob?.cancel()
         _bluetoothInfo.value = BluetoothHeadsetInfo(
             isConnected = connected,
-            deviceName = resolvedName,
-            batteryLevel = resolvedBattery,
+            deviceName = deviceName.ifBlank { "Słuchawki Bluetooth" },
+            batteryLevel = batteryLevel,
             showPopupAnimation = true
         )
         bluetoothPopupJob = scope.launch {
-            delay(4200L)
+            delay(4200)
             _bluetoothInfo.update { it.copy(showPopupAnimation = false) }
         }
     }
 
-    fun updateBluetoothBatteryLevel(level: Int, deviceName: String = "") {
-        if (!_modules.value.enableBluetoothModule) return
+    fun updateBluetoothBatteryLevel(level: Int) {
         if (level in 0..100) {
-            _bluetoothInfo.update { current ->
-                val resolvedName = deviceName.ifBlank {
-                    current.deviceName.ifBlank { "Słuchawki Bluetooth" }
-                }
-                current.copy(
-                    isConnected = true,
-                    deviceName = resolvedName,
-                    batteryLevel = level
-                )
-            }
+            _bluetoothInfo.update { it.copy(batteryLevel = level) }
         }
     }
+
+    // --- POWIADOMIENIA ---
 
     fun postIslandNotification(notification: IslandNotificationInfo) {
         if (!_modules.value.enableNotificationsModule) return
@@ -331,15 +214,8 @@ object IslandStateRepository {
 
         notificationPopupJob?.cancel()
         notificationPopupJob = scope.launch {
-            delay(4800L)
+            delay(4800)
             _notificationInfo.update { it.copy(showPopup = false) }
-        }
-    }
-
-    fun onSystemNotificationRemoved(notificationKey: String) {
-        if (notificationKey.isBlank()) return
-        if (_notificationInfo.value.key == notificationKey) {
-            dismissCurrentNotificationPopup()
         }
     }
 
@@ -348,19 +224,157 @@ object IslandStateRepository {
         _notificationInfo.update { it.copy(showPopup = false) }
     }
 
+    fun onSystemNotificationRemoved(key: String) {
+        if (_notificationInfo.value.key == key) {
+            dismissCurrentNotificationPopup()
+        }
+        clearCallIfMatchingKey(key)
+        clearNavigationIfMatchingKey(key)
+    }
+
     fun clearNotificationHistory() {
         _recentNotifications.value = emptyList()
-        _notificationInfo.value = IslandNotificationInfo()
-        notificationPopupJob?.cancel()
+        dismissCurrentNotificationPopup()
     }
+
+    // --- POŁĄCZENIA PRZYCHODZĄCE I TRWAJĄCE ROZMOWY ---
+
+    fun updateCallState(info: CallInfo) {
+        if (!_modules.value.enableCallModule) {
+            clearCallState()
+            return
+        }
+        val previous = _callInfo.value
+        val preservedDuration = if (
+            previous.isOngoing &&
+            info.isOngoing &&
+            previous.key == info.key &&
+            info.durationSeconds == 0
+        ) {
+            previous.durationSeconds
+        } else {
+            info.durationSeconds
+        }
+
+        _callInfo.value = info.copy(durationSeconds = preservedDuration)
+
+        if (info.isOngoing) {
+            startCallDurationLoop()
+        } else {
+            callDurationJob?.cancel()
+        }
+    }
+
+    fun answerCurrentCall() {
+        val current = _callInfo.value
+        if (!current.isActive) return
+
+        if (current.answerIntent != null) {
+            try {
+                current.answerIntent.send()
+            } catch (_: Exception) {
+            }
+        }
+        // Przełącz od razu w stan trwającej rozmowy z licznikiem czasu
+        _callInfo.update {
+            it.copy(
+                status = IslandCallStatus.ONGOING,
+                callerSubtitle = "Trwająca rozmowa",
+                durationSeconds = 0
+            )
+        }
+        startCallDurationLoop()
+    }
+
+    fun declineOrEndCurrentCall() {
+        val current = _callInfo.value
+        if (!current.isActive) return
+
+        if (current.declineOrHangupIntent != null) {
+            try {
+                current.declineOrHangupIntent.send()
+            } catch (_: Exception) {
+            }
+        }
+        clearCallState()
+    }
+
+    fun clearCallIfMatchingKey(key: String) {
+        if (_callInfo.value.key == key) {
+            clearCallState()
+        }
+    }
+
+    fun clearNonSimulatedCallState() {
+        if (_callInfo.value.isActive && !_callInfo.value.isSimulation) {
+            clearCallState()
+        }
+    }
+
+    fun clearCallState() {
+        callDurationJob?.cancel()
+        _callInfo.value = CallInfo()
+    }
+
+    private fun startCallDurationLoop() {
+        if (callDurationJob?.isActive == true) return
+        callDurationJob = scope.launch {
+            while (_callInfo.value.isOngoing) {
+                delay(1000)
+                _callInfo.update { current ->
+                    if (current.isOngoing) {
+                        current.copy(durationSeconds = current.durationSeconds + 1)
+                    } else {
+                        current
+                    }
+                }
+            }
+        }
+    }
+
+    // --- NAWIGACJA GOOGLE MAPS ---
+
+    fun updateNavigation(info: NavigationInfo) {
+        if (!_modules.value.enableNavigationModule) {
+            clearNavigation()
+            return
+        }
+        val previous = _navigationInfo.value
+        val isNewInstruction = previous.instruction != info.instruction && info.instruction.isNotBlank()
+        val shouldPopup = info.showTurnPopup || isNewInstruction
+
+        _navigationInfo.value = info.copy(showTurnPopup = shouldPopup)
+
+        if (shouldPopup) {
+            navigationPopupJob?.cancel()
+            navigationPopupJob = scope.launch {
+                delay(4200)
+                _navigationInfo.update { it.copy(showTurnPopup = false) }
+            }
+        }
+    }
+
+    fun dismissNavigationPopup() {
+        navigationPopupJob?.cancel()
+        _navigationInfo.update { it.copy(showTurnPopup = false) }
+    }
+
+    fun clearNavigationIfMatchingKey(key: String) {
+        if (_navigationInfo.value.key == key) {
+            clearNavigation()
+        }
+    }
+
+    fun clearNavigation() {
+        navigationPopupJob?.cancel()
+        _navigationInfo.value = NavigationInfo()
+    }
+
+    // --- TIMER (MINUTNIK ODLICZAJĄCY W DÓŁ) ---
 
     fun startTimer(durationSeconds: Int) {
         if (durationSeconds <= 0 || !_modules.value.enableTimerModule) return
         timerJob?.cancel()
-        val durationMs = durationSeconds * 1000L
-        timerTargetElapsedRealtimeMs = SystemClock.elapsedRealtime() + durationMs
-        timerPausedRemainingMs = durationMs
-
         _timerInfo.value = TimerInfo(
             totalSeconds = durationSeconds,
             remainingSeconds = durationSeconds,
@@ -371,35 +385,17 @@ object IslandStateRepository {
     }
 
     fun addOneMinuteToTimer() {
-        if (!_modules.value.enableTimerModule) return
         val current = _timerInfo.value
         if (!current.isActive) {
             startTimer(60)
             return
         }
-
-        val addedMs = 60_000L
-        if (current.isRunning) {
-            timerTargetElapsedRealtimeMs += addedMs
-            val remainingMs = (timerTargetElapsedRealtimeMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
-            val newRemainingSec = ((remainingMs + 999L) / 1000L).toInt()
-            _timerInfo.update {
-                it.copy(
-                    totalSeconds = it.totalSeconds + 60,
-                    remainingSeconds = newRemainingSec,
-                    isFinishedAlert = false
-                )
-            }
-        } else {
-            timerPausedRemainingMs += addedMs
-            val newRemainingSec = ((timerPausedRemainingMs + 999L) / 1000L).toInt()
-            _timerInfo.update {
-                it.copy(
-                    totalSeconds = it.totalSeconds + 60,
-                    remainingSeconds = newRemainingSec,
-                    isFinishedAlert = false
-                )
-            }
+        _timerInfo.update {
+            it.copy(
+                totalSeconds = it.totalSeconds + 60,
+                remainingSeconds = it.remainingSeconds + 60,
+                isFinishedAlert = false
+            )
         }
     }
 
@@ -408,49 +404,25 @@ object IslandStateRepository {
         if (!current.isActive) return
         if (current.isRunning) {
             timerJob?.cancel()
-            timerPausedRemainingMs =
-                (timerTargetElapsedRealtimeMs - SystemClock.elapsedRealtime()).coerceAtLeast(0L)
-            val remainingSec = ((timerPausedRemainingMs + 999L) / 1000L).toInt()
-            _timerInfo.update {
-                it.copy(
-                    remainingSeconds = remainingSec,
-                    isRunning = false
-                )
-            }
+            _timerInfo.update { it.copy(isRunning = false) }
         } else {
-            if (timerPausedRemainingMs <= 0L) {
-                timerPausedRemainingMs = current.totalSeconds * 1000L
-            }
-            timerTargetElapsedRealtimeMs = SystemClock.elapsedRealtime() + timerPausedRemainingMs
-            val remainingSec = ((timerPausedRemainingMs + 999L) / 1000L).toInt()
-            _timerInfo.update {
-                it.copy(
-                    remainingSeconds = remainingSec,
-                    isRunning = true,
-                    isFinishedAlert = false
-                )
-            }
+            _timerInfo.update { it.copy(isRunning = true, isFinishedAlert = false) }
             runTimerLoop()
         }
     }
 
     fun stopAndResetTimer() {
         timerJob?.cancel()
-        timerTargetElapsedRealtimeMs = 0L
-        timerPausedRemainingMs = 0L
         _timerInfo.value = TimerInfo()
     }
 
     private fun runTimerLoop() {
         timerJob?.cancel()
         timerJob = scope.launch {
-            while (_timerInfo.value.isRunning) {
-                val now = SystemClock.elapsedRealtime()
-                val remainingMs = (timerTargetElapsedRealtimeMs - now).coerceAtLeast(0L)
-                val remainingSec = ((remainingMs + 999L) / 1000L).toInt()
-
-                if (remainingMs <= 0L) {
-                    timerPausedRemainingMs = 0L
+            while (_timerInfo.value.isRunning && _timerInfo.value.remainingSeconds > 0) {
+                delay(1000)
+                val next = _timerInfo.value.remainingSeconds - 1
+                if (next <= 0) {
                     _timerInfo.update {
                         it.copy(
                             remainingSeconds = 0,
@@ -459,33 +431,90 @@ object IslandStateRepository {
                         )
                     }
                     _isExpanded.value = true
-                    break
                 } else {
-                    if (_timerInfo.value.remainingSeconds != remainingSec) {
-                        _timerInfo.update { it.copy(remainingSeconds = remainingSec) }
-                    }
+                    _timerInfo.update { it.copy(remainingSeconds = next) }
                 }
-                delay(200L)
             }
         }
     }
 
-    fun loadConfiguration(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        _isUserServiceEnabled.value = prefs.getBoolean(KEY_USER_SERVICE_ENABLED, false)
+    // --- STOPER (OSOBNY MODUŁ Z POMIAREM DO SETNYCH SEKUNDY I MIĘDZYCZASAMI) ---
 
+    fun startOrResumeStopwatch() {
+        if (!_modules.value.enableStopwatchModule) return
+        if (_stopwatchInfo.value.isRunning) return
+
+        stopwatchBaseRealtimeMs = SystemClock.elapsedRealtime()
+        _stopwatchInfo.update { it.copy(isRunning = true) }
+        runStopwatchLoop()
+    }
+
+    fun pauseStopwatch() {
+        if (!_stopwatchInfo.value.isRunning) return
+        val now = SystemClock.elapsedRealtime()
+        stopwatchAccumulatedMs += (now - stopwatchBaseRealtimeMs).coerceAtLeast(0L)
+        stopwatchJob?.cancel()
+        _stopwatchInfo.update {
+            it.copy(
+                elapsedMillis = stopwatchAccumulatedMs,
+                isRunning = false
+            )
+        }
+    }
+
+    fun toggleStopwatch() {
+        if (_stopwatchInfo.value.isRunning) {
+            pauseStopwatch()
+        } else {
+            startOrResumeStopwatch()
+        }
+    }
+
+    fun recordStopwatchLap() {
+        val current = _stopwatchInfo.value
+        if (!current.isActive) return
+        _stopwatchInfo.update {
+            it.copy(laps = (listOf(it.elapsedMillis) + it.laps).take(8))
+        }
+    }
+
+    fun resetStopwatch() {
+        stopwatchJob?.cancel()
+        stopwatchBaseRealtimeMs = 0L
+        stopwatchAccumulatedMs = 0L
+        _stopwatchInfo.value = StopwatchInfo()
+    }
+
+    private fun runStopwatchLoop() {
+        stopwatchJob?.cancel()
+        stopwatchJob = scope.launch {
+            while (_stopwatchInfo.value.isRunning) {
+                delay(50)
+                val now = SystemClock.elapsedRealtime()
+                val totalElapsed = stopwatchAccumulatedMs + (now - stopwatchBaseRealtimeMs).coerceAtLeast(0L)
+                _stopwatchInfo.update {
+                    if (it.isRunning) it.copy(elapsedMillis = totalElapsed) else it
+                }
+            }
+        }
+    }
+
+    // --- KONFIGURACJA I PERSONALIZACJA ---
+
+    fun loadConfiguration(context: Context) {
+        val prefs = context.getSharedPreferences("pixel_island_prefs", Context.MODE_PRIVATE)
         _appearance.value = IslandAppearance(
-            collapsedWidthDp = prefs.getInt("collapsedWidthDp", 132).coerceIn(96, 220),
-            collapsedHeightDp = prefs.getInt("collapsedHeightDp", 36).coerceIn(28, 56),
-            expandedWidthDp = prefs.getInt("expandedWidthDp", 364).coerceIn(300, 392),
-            expandedHeightDp = prefs.getInt("expandedHeightDp", 212).coerceIn(170, 260),
-            cameraDeadZoneDp = prefs.getInt("cameraDeadZoneDp", 30).coerceIn(18, 54),
-            offsetXDp = prefs.getInt("offsetXDp", 0).coerceIn(-100, 100),
-            offsetYDp = prefs.getInt("offsetYDp", 10).coerceIn(0, 55),
-            cornerRadiusDp = prefs.getInt("cornerRadiusDp", 28).coerceIn(14, 42),
-            borderWidthDp = prefs.getFloat("borderWidthDp", 1.5f).coerceIn(0.5f, 3.5f),
-            glowAlpha = prefs.getFloat("glowAlpha", 0.65f).coerceIn(0.15f, 1.0f),
-            springBounceLevel = prefs.getInt("springBounceLevel", 1).coerceIn(0, 2),
+            collapsedWidthDp = prefs.getInt("collapsedWidthDp", 132),
+            collapsedHeightDp = prefs.getInt("collapsedHeightDp", 36),
+            expandedWidthDp = prefs.getInt("expandedWidthDp", 364),
+            expandedHeightDp = prefs.getInt("expandedHeightDp", 228),
+            cameraDeadZoneDp = prefs.getInt("cameraDeadZoneDp", 30),
+            offsetXDp = prefs.getInt("offsetXDp", 0),
+            offsetYDp = prefs.getInt("offsetYDp", 10),
+            cornerRadiusDp = prefs.getInt("cornerRadiusDp", 28),
+            borderWidthDp = prefs.getFloat("borderWidthDp", 1.5f),
+            glowAlpha = prefs.getFloat("glowAlpha", 0.65f),
+            springBounceLevel = prefs.getInt("springBounceLevel", 1),
             accentColorHex = prefs.getLong("accentColorHex", 0xFF64B5F6L)
         )
 
@@ -494,19 +523,20 @@ object IslandStateRepository {
             enableSpotifyAutoAccent = prefs.getBoolean("enableSpotifyAutoAccent", true),
             enableBatteryModule = prefs.getBoolean("enableBatteryModule", true),
             enableTimerModule = prefs.getBoolean("enableTimerModule", true),
+            enableStopwatchModule = prefs.getBoolean("enableStopwatchModule", true),
+            enableCallModule = prefs.getBoolean("enableCallModule", true),
+            enableNavigationModule = prefs.getBoolean("enableNavigationModule", true),
             enableBluetoothModule = prefs.getBoolean("enableBluetoothModule", true),
             enableNotificationsModule = prefs.getBoolean("enableNotificationsModule", true),
             autoExpandOnNotification = prefs.getBoolean("autoExpandOnNotification", false),
             enableHapticFeedback = prefs.getBoolean("enableHapticFeedback", true)
         )
-
-        syncInitialBatteryState(context)
     }
 
     fun updateAppearance(context: Context, updater: (IslandAppearance) -> IslandAppearance) {
         val updated = updater(_appearance.value)
         _appearance.value = updated
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        context.getSharedPreferences("pixel_island_prefs", Context.MODE_PRIVATE)
             .edit()
             .putInt("collapsedWidthDp", updated.collapsedWidthDp)
             .putInt("collapsedHeightDp", updated.collapsedHeightDp)
@@ -524,34 +554,25 @@ object IslandStateRepository {
     }
 
     fun updateModules(context: Context, updater: (IslandFeatureModules) -> IslandFeatureModules) {
-        val previous = _modules.value
-        val updated = updater(previous)
+        val updated = updater(_modules.value)
         _modules.value = updated
 
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            .edit()
-            .putBoolean("enableMediaModule", updated.enableMediaModule)
-            .putBoolean("enableSpotifyAutoAccent", updated.enableSpotifyAutoAccent)
-            .putBoolean("enableBatteryModule", updated.enableBatteryModule)
-            .putBoolean("enableTimerModule", updated.enableTimerModule)
-            .putBoolean("enableBluetoothModule", updated.enableBluetoothModule)
-            .putBoolean("enableNotificationsModule", updated.enableNotificationsModule)
-            .putBoolean("autoExpandOnNotification", updated.autoExpandOnNotification)
-            .putBoolean("enableHapticFeedback", updated.enableHapticFeedback)
-            .apply()
-
+        // Natychmiast wyczyść aktywne stany wyłączonych modułów (naprawa błędu pozostających widżetów)
         if (!updated.enableMediaModule) {
-            mediaProgressJob?.cancel()
+            mediaProgressTickerJob?.cancel()
             _mediaInfo.value = MediaInfo()
-        } else if (!previous.enableMediaModule) {
-            if (lastRawMediaInfo.hasActiveSession) {
-                updateMedia(lastRawMediaInfo)
-            }
-            onRefreshMediaRequested?.invoke()
         }
-
         if (!updated.enableTimerModule) {
             stopAndResetTimer()
+        }
+        if (!updated.enableStopwatchModule) {
+            resetStopwatch()
+        }
+        if (!updated.enableCallModule) {
+            clearCallState()
+        }
+        if (!updated.enableNavigationModule) {
+            clearNavigation()
         }
         if (!updated.enableBluetoothModule) {
             bluetoothPopupJob?.cancel()
@@ -560,8 +581,20 @@ object IslandStateRepository {
         if (!updated.enableNotificationsModule) {
             dismissCurrentNotificationPopup()
         }
-    }
 
-    private const val PREFS_NAME = "pixel_island_prefs"
-    private const val KEY_USER_SERVICE_ENABLED = "user_service_enabled"
+        context.getSharedPreferences("pixel_island_prefs", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean("enableMediaModule", updated.enableMediaModule)
+            .putBoolean("enableSpotifyAutoAccent", updated.enableSpotifyAutoAccent)
+            .putBoolean("enableBatteryModule", updated.enableBatteryModule)
+            .putBoolean("enableTimerModule", updated.enableTimerModule)
+            .putBoolean("enableStopwatchModule", updated.enableStopwatchModule)
+            .putBoolean("enableCallModule", updated.enableCallModule)
+            .putBoolean("enableNavigationModule", updated.enableNavigationModule)
+            .putBoolean("enableBluetoothModule", updated.enableBluetoothModule)
+            .putBoolean("enableNotificationsModule", updated.enableNotificationsModule)
+            .putBoolean("autoExpandOnNotification", updated.autoExpandOnNotification)
+            .putBoolean("enableHapticFeedback", updated.enableHapticFeedback)
+            .apply()
+    }
 }

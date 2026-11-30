@@ -2,7 +2,6 @@ package com.pixelisland.app
 
 import android.app.PendingIntent
 import android.graphics.Bitmap
-import android.os.SystemClock
 
 data class MediaInfo(
     val isPlaying: Boolean = false,
@@ -13,10 +12,7 @@ data class MediaInfo(
     val isSpotify: Boolean = false,
     val albumArt: Bitmap? = null,
     val durationMs: Long = 0L,
-    val positionMs: Long = 0L,
-    val basePositionMs: Long = 0L,
-    val lastPositionUpdateElapsedRealtimeMs: Long = 0L,
-    val playbackSpeed: Float = 1.0f
+    val positionMs: Long = 0L
 ) {
     val hasActiveSession: Boolean
         get() = title.isNotBlank() || isPlaying
@@ -28,23 +24,15 @@ data class MediaInfo(
             0f
         }
 
-    fun computeCurrentPositionMs(nowElapsedRealtimeMs: Long = SystemClock.elapsedRealtime()): Long {
-        if (!isPlaying) {
-            return if (durationMs > 0L) basePositionMs.coerceIn(0L, durationMs) else basePositionMs.coerceAtLeast(0L)
-        }
-        val anchor = if (lastPositionUpdateElapsedRealtimeMs > 0L) {
-            lastPositionUpdateElapsedRealtimeMs
-        } else {
-            nowElapsedRealtimeMs
-        }
-        val elapsedDelta = (nowElapsedRealtimeMs - anchor).coerceAtLeast(0L)
-        val effectiveSpeed = if (playbackSpeed > 0f) playbackSpeed else 1.0f
-        val estimated = basePositionMs + (elapsedDelta * effectiveSpeed).toLong()
-        return if (durationMs > 0L) {
-            estimated.coerceIn(0L, durationMs)
-        } else {
-            estimated.coerceAtLeast(0L)
-        }
+    fun formattedPosition(): String = formatMillisToMinutesSeconds(positionMs)
+
+    fun formattedDuration(): String = formatMillisToMinutesSeconds(durationMs)
+
+    private fun formatMillisToMinutesSeconds(ms: Long): String {
+        val totalSeconds = (ms.coerceAtLeast(0L) / 1000L).toInt()
+        val mins = totalSeconds / 60
+        val secs = totalSeconds % 60
+        return "%02d:%02d".format(mins, secs)
     }
 }
 
@@ -53,8 +41,7 @@ data class BatteryInfo(
     val isCharging: Boolean = false,
     val powerSource: String = "Bateria",
     val temperatureCelsius: Float = 28.0f,
-    val showChargingAnimation: Boolean = false,
-    val isInitialized: Boolean = false
+    val showChargingAnimation: Boolean = false
 )
 
 data class TimerInfo(
@@ -80,6 +67,82 @@ data class TimerInfo(
     }
 }
 
+data class StopwatchInfo(
+    val elapsedMillis: Long = 0L,
+    val isRunning: Boolean = false,
+    val laps: List<Long> = emptyList()
+) {
+    val isActive: Boolean
+        get() = isRunning || elapsedMillis > 0L
+
+    fun formattedCompact(): String {
+        val totalSeconds = (elapsedMillis / 1000L).toInt()
+        val mins = totalSeconds / 60
+        val secs = totalSeconds % 60
+        return "%02d:%02d".format(mins, secs)
+    }
+
+    fun formattedPrecise(): String {
+        val totalSeconds = (elapsedMillis / 1000L).toInt()
+        val mins = totalSeconds / 60
+        val secs = totalSeconds % 60
+        val hundredths = ((elapsedMillis % 1000L) / 10L).toInt()
+        return "%02d:%02d.%02d".format(mins, secs, hundredths)
+    }
+}
+
+enum class IslandCallStatus {
+    NONE,
+    INCOMING,
+    ONGOING
+}
+
+data class CallInfo(
+    val key: String = "",
+    val status: IslandCallStatus = IslandCallStatus.NONE,
+    val callerName: String = "",
+    val callerSubtitle: String = "",
+    val appName: String = "Telefon",
+    val packageName: String = "",
+    val durationSeconds: Int = 0,
+    val contentIntent: PendingIntent? = null,
+    val answerIntent: PendingIntent? = null,
+    val declineOrHangupIntent: PendingIntent? = null,
+    val isSimulation: Boolean = false
+) {
+    val isActive: Boolean
+        get() = status != IslandCallStatus.NONE
+
+    val isIncoming: Boolean
+        get() = status == IslandCallStatus.INCOMING
+
+    val isOngoing: Boolean
+        get() = status == IslandCallStatus.ONGOING
+
+    fun formattedDuration(): String {
+        val hrs = durationSeconds / 3600
+        val mins = (durationSeconds % 3600) / 60
+        val secs = durationSeconds % 60
+        return if (hrs > 0) {
+            "%d:%02d:%02d".format(hrs, mins, secs)
+        } else {
+            "%02d:%02d".format(mins, secs)
+        }
+    }
+}
+
+data class NavigationInfo(
+    val key: String = "",
+    val isActive: Boolean = false,
+    val instruction: String = "",
+    val distanceToTurn: String = "",
+    val etaSummary: String = "",
+    val packageName: String = "com.google.android.apps.maps",
+    val maneuverIcon: Bitmap? = null,
+    val contentIntent: PendingIntent? = null,
+    val showTurnPopup: Boolean = false
+)
+
 data class BluetoothHeadsetInfo(
     val isConnected: Boolean = false,
     val deviceName: String = "",
@@ -103,6 +166,9 @@ data class IslandFeatureModules(
     val enableSpotifyAutoAccent: Boolean = true,
     val enableBatteryModule: Boolean = true,
     val enableTimerModule: Boolean = true,
+    val enableStopwatchModule: Boolean = true,
+    val enableCallModule: Boolean = true,
+    val enableNavigationModule: Boolean = true,
     val enableBluetoothModule: Boolean = true,
     val enableNotificationsModule: Boolean = true,
     val autoExpandOnNotification: Boolean = false,
@@ -113,7 +179,7 @@ data class IslandAppearance(
     val collapsedWidthDp: Int = 132,
     val collapsedHeightDp: Int = 36,
     val expandedWidthDp: Int = 364,
-    val expandedHeightDp: Int = 212,
+    val expandedHeightDp: Int = 228,
     val cameraDeadZoneDp: Int = 30,
     val offsetXDp: Int = 0,
     val offsetYDp: Int = 10,

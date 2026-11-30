@@ -1,60 +1,25 @@
-# Pixel Island
+# Pixel Island 0.1.0 (Beta) (Google Pixel 9a • Android 17)
 
-**Version:** 0.0.1 (Beta)  
-**Status:** Public beta in development. Features and device compatibility may change.
+Natywna aplikacja Android napisana w **Kotlinie** oraz **Jetpack Compose**, tworząca interaktywną nakładkę systemową **Dynamic Island** wokół wycięcia przedniego aparatu na smartfonie **Google Pixel 9a** (z pełnym wsparciem dla Androida 17).
 
-Pixel Island is an Android app that displays an interactive, Dynamic Island-style overlay near the device's front camera. It is built with Kotlin and Jetpack Compose.
+## Główne funkcje
 
-## Current functionality
-
-- Interactive overlay powered by Android `WindowManager`.
-- Optional accessibility overlay layer for devices where the normal application overlay cannot receive the required touch interactions.
-- Media session information and playback controls for compatible media apps.
-- Album artwork, playback progress and animated audio visualizer.
-- Bluetooth audio connection status and battery information when the device exposes it.
-- Notification previews through Android's Notification Listener permission.
-- Battery and charging status.
-- Countdown timer with pause, resume and quick time extension.
-- Appearance settings, module toggles and a built-in feature test area.
-
-## Device compatibility
-
-The project is being generalized beyond Google Pixel devices.
-
-- Minimum Android version configured in Gradle: Android 10 (API 29).
-- Overlay positioning uses Android DisplayCutout geometry on Android 11 and newer when the system reports a top camera cutout.
-- Devices that do not expose usable cutout geometry retain a centered position and manual X/Y adjustments.
-- Manufacturer background restrictions and permission screens may differ between Samsung One UI, Xiaomi HyperOS, Motorola, OnePlus and other Android builds.
-
-**Testing status:** Google Pixel 9a is the current development device. Other manufacturers and foldable devices must be tested before they can be advertised as verified compatible.
-
-## Permissions
-
-Depending on the modules enabled, Pixel Island may request:
-- Display over other apps.
-- Notification access.
-- Bluetooth connection access.
-- Notification permission for its foreground-service notification.
-- Optional Accessibility service access for the alternate overlay layer.
-
-The Accessibility service configuration does not request access to window content and does not request gesture control. Users should enable it only if they understand why the app needs the alternate overlay layer.
-
-## Build with GitHub Actions
-
-Pushes to the `main` branch start the workflow at `.github/workflows/android.yml`. A successful workflow uploads a debug APK named `Pixel-Island-APK` under **Actions → Artifacts**.
-
-The current workflow produces a debug APK for testing. A public release still needs a separately configured release build, secure signing, privacy and store-policy review, and testing on representative devices.
-
-## Project status
-
-Pixel Island is under active development. Compatibility claims should be based on actual device testing, not only successful compilation.
-
-## Promotion
-
-See [PROMOTION.md](PROMOTION.md) for launch copy, a short demo-video outline and the public-release checklist.
-
-## Help test Pixel Island
-
-If you have an Android phone from another manufacturer, see [DEVICE_TESTING.md](DEVICE_TESTING.md) and report the exact device and Android version. Please report only tests performed on a real device.
-
-Bug reports and feature ideas can be submitted through the GitHub issue templates.
+1. **Prawdziwa nakładka na pasku statusu przy kamerze (`WindowManager` + `TYPE_ACCESSIBILITY_OVERLAY`)**:
+   - Działa jako usługa pierwszego planu (`ForegroundService` typu `specialUse`) współpracująca z `IslandAccessibilityService` (`TYPE_ACCESSIBILITY_OVERLAY`), dzięki czemu wyspa jest w 100% klikalna bezpośrednio na pasku statusu wokół otworu przedniej kamery bez przesuwania jej w dół.
+   - Obsługuje rysowanie w obszarze wycięcia ekranu (`LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS`, `fitInsetsTypes = 0`) z nienaruszalną strefą martwą na fizyczny obiektyw kamery Pixel 9a.
+2. **Obsługa połączeń przychodzących i trwających rozmów**:
+   - Wykrywanie połączeń przychodzących oraz trwających rozmów z aplikacji Telefon Google (`com.google.android.dialer`) oraz komunikatorów VoIP (`Notification.CATEGORY_CALL` / `Notification.CallStyle` + wsparcie `TelephonyCallback`).
+   - Przyciski **Odbierz** oraz **Odrzuć / Rozłącz** bezpośrednio na wyspie oraz żywy licznik czasu trwania rozmowy (`MM:SS`).
+3. **Osobny Stoper (Start / Pauza / Międzyczas / Reset) oraz Minutnik (Timer)**:
+   - Precyzyjny stoper oparty o `SystemClock.elapsedRealtime()` z pomiarem do setnych części sekundy (`MM:SS.cc`), rejestracją międzyczasów (okrążeń) i sterowaniem z wyspy.
+   - Niezależny minutnik (Timer) z presetami, szybkim dodawaniem `+1 min` oraz wizualnym alarmem.
+4. **Integracja z nawigacją Google Maps (Turn-by-Turn)**:
+   - Przechwytywanie aktywnych wskazówek nawigacyjnych z Google Maps (`com.google.android.apps.maps`, `Notification.CATEGORY_NAVIGATION`).
+   - Wyświetlanie ikony manewru (strzałki zakrętu z `LargeIcon`), dystansu do manewru, nazwy ulicy oraz czasu przyjazdu (ETA) zarówno na zwiniętej, jak i rozwiniętej wyspie.
+5. **Integracja ze Spotify i MediaSession**:
+   - Automatyczne wykrywanie sesji Spotify (`com.spotify.music`) oraz innych odtwarzaczy.
+   - Wyświetlanie okładki albumu, animowanego przejścia tytułu utworu, płynnego czasu trwania (`MM:SS / MM:SS`), interaktywnego paska postępu z przewijaniem (`seekTo`) oraz obsługa gestów przesunięcia (swipe w lewo/prawo zmienia utwór).
+6. **Obsługa słuchawek Bluetooth, baterii i powiadomień**:
+   - Wykrywanie słuchawek Bluetooth wraz z odczytem poziomu baterii.
+   - Podgląd przychodzących powiadomień (z obsługą gestu swipe do odrzucenia) oraz historia ostatnich 6 powiadomień.
+   - Animacja podłączenia ładowarki i diagnostyka temperatury ogniwa.
