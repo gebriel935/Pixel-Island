@@ -1,4 +1,4 @@
-# Pixel Island 0.1.0 (Beta) (Google Pixel 9a • Android 17)
+# Pixel Island 0.1.1 (Beta) (Google Pixel 9a • Android 17)
 
 Natywna aplikacja Android napisana w **Kotlinie** oraz **Jetpack Compose**, tworząca interaktywną nakładkę systemową **Dynamic Island** wokół wycięcia przedniego aparatu na smartfonie **Google Pixel 9a** (z pełnym wsparciem dla Androida 17).
 
