@@ -1,67 +1,93 @@
-package com.pixelisland.app
+package com.pixelisland.app.overlay
 
 import android.accessibilityservice.AccessibilityService
+import android.content.Context
 import android.content.Intent
+import android.content.res.Configuration
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import com.pixelisland.app.PixelIslandApp
+import com.pixelisland.app.core.AppContainer
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 /**
- * Usługa dostępności pozwalająca na utworzenie okna z typem
- * WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY.
+ * Gospodarz wyspy. Android pozwala rysować nad paskiem stanu (czyli tam, gdzie jest aparat)
+ * wyłącznie oknom typu TYPE_ACCESSIBILITY_OVERLAY, które mogą tworzyć usługi dostępności.
+ * Zwykła nakładka "Wyświetlanie nad innymi aplikacjami" leży pod paskiem stanu i nie
+ * dostaje w jego obszarze dotyku.
  *
- * W systemie Android (w tym Android 17 na Google Pixel 9a) okno TYPE_STATUS_BAR
- * ma wyższy priorytet Z-order (warstwa 15) niż TYPE_APPLICATION_OVERLAY (warstwa 12),
- * przez co SystemUI przechwytuje dotyk w obszarze paska statusu wokół aparatu.
- *
- * TYPE_ACCESSIBILITY_OVERLAY znajduje się na warstwie 22 (powyżej TYPE_STATUS_BAR),
- * dzięki czemu wyspa umieszczona bezpośrednio wokół otworu przedniej kamery
- * otrzymuje zdarzenia dotykowe jako pierwsza, bez roota i bez przesuwania wyspy w dół.
+ * Usługa nie nasłuchuje zdarzeń i nie czyta treści ekranu (zob. accessibility_service_config.xml).
+ * Użytkownik włącza ją ręcznie w ustawieniach systemu; Android sam uruchamia ją po restarcie.
  */
 class IslandAccessibilityService : AccessibilityService() {
 
+    private var container: AppContainer? = null
+    private var overlay: IslandOverlay? = null
+    private var scope: CoroutineScope? = null
+
     override fun onServiceConnected() {
         super.onServiceConnected()
-        activeInstance = this
-        IslandStateRepository.setAccessibilityOverlayReady(true)
+        teardown()
 
-        // Powiadom usługę nakładki, aby przełączyła okno na TYPE_ACCESSIBILITY_OVERLAY
-        // lub uruchom usługę, jeśli jeszcze nie działa.
-        val intent = Intent(this, IslandOverlayService::class.java).apply {
-            action = IslandOverlayService.ACTION_UPGRADE_TO_ACCESSIBILITY_OVERLAY
+        val appContainer = (application as PixelIslandApp).container
+        val windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        val newOverlay = IslandOverlay(
+            context = this,
+            windowManager = windowManager,
+            controller = appContainer.islandController,
+        )
+        val newScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+        container = appContainer
+        overlay = newOverlay
+        scope = newScope
+
+        newScope.launch {
+            appContainer.settingsRepository.settings.collect { newOverlay.applySettings(it) }
         }
-        try {
-            startForegroundService(intent)
-        } catch (_: Exception) {
+        newScope.launch {
+            appContainer.islandController.content.collect { newOverlay.onContentChanged(it) }
         }
+        newScope.launch {
+            appContainer.islandController.expanded.collect { newOverlay.setExpanded(it) }
+        }
+
+        appContainer.setServiceConnected(true)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        overlay?.onConfigurationChanged()
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Nie odczytujemy zawartości ekranu - usługa służy wyłącznie jako kontekst
-        // dla warstwy okna TYPE_ACCESSIBILITY_OVERLAY na pasku statusu.
+        // Wyspa nie potrzebuje zdarzeń dostępności – usługa służy tylko jako gospodarz okna.
     }
 
     override fun onInterrupt() {
-        // Brak akcji przy przerwaniu
+        // Brak informacji zwrotnej dla użytkownika, więc nie ma czego przerywać.
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
-        if (activeInstance === this) {
-            activeInstance = null
-        }
-        IslandStateRepository.setAccessibilityOverlayReady(false)
+        teardown()
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
-        if (activeInstance === this) {
-            activeInstance = null
-        }
-        IslandStateRepository.setAccessibilityOverlayReady(false)
+        teardown()
         super.onDestroy()
     }
 
-    companion object {
-        @Volatile
-        var activeInstance: IslandAccessibilityService? = null
-            private set
+    private fun teardown() {
+        scope?.cancel()
+        scope = null
+        overlay?.release()
+        overlay = null
+        container?.setServiceConnected(false)
+        container = null
     }
 }

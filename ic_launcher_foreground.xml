@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Czarna "wyspa" -->
+    <path
+        android:fillColor="#000000"
+        android:pathData="M37,41H71A13,13 0 0 1 71,67H37A13,13 0 0 1 37,41Z" />
+    <!-- Obiektyw aparatu -->
+    <path
+        android:fillColor="#2A2F38"
+        android:pathData="M62,54a6,6 0 1,0 12,0a6,6 0 1,0 -12,0z" />
+    <!-- Odblask w obiektywie -->
+    <path
+        android:fillColor="#4C8DFF"
+        android:pathData="M66.4,52.6a1.6,1.6 0 1,0 3.2,0a1.6,1.6 0 1,0 -3.2,0z" />
+</vector>
