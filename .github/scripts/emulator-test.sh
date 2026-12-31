@@ -1,96 +1,146 @@
 #!/usr/bin/env bash
 # Sprawdza na emulatorze to, czego nie widać w testach jednostkowych: okno nad paskiem stanu,
-# obszar dotyku, otwieranie powiadomień, alarm minutnika i brak awarii.
+# obszar dotyku, otwieranie powiadomień, rozmowy, muzykę, alarm minutnika i brak awarii.
+# Powiadomienia wysyła :testsender, bo konsola nie może tworzyć odnośników do aplikacji.
 set -u
 APK="$1"
+SENDER="$2"
 PKG=com.pixelisland.app
+TEST=com.pixelisland.testsender
 OUT=emulator-out
 mkdir -p "$OUT"
 FAILED=0
+STEP=0
 
 pass() { echo "PASS  $1"; }
 fail() { echo "FAIL  $1"; FAILED=1; }
 check() { if eval "$2"; then pass "$1"; else fail "$1"; fi; }
-shot() { adb exec-out screencap -p > "$OUT/$1.png"; }
-resumed() { adb shell dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" | head -1; }
-island_window() { adb shell dumpsys window windows | grep -A40 "Window #.*PixelIsland}"; }
 wait_for() { for _ in $(seq 1 "$2"); do eval "$1" && return 0; sleep 1; done; return 1; }
+shot() { STEP=$((STEP + 1)); adb exec-out screencap -p > "$OUT/$(printf %02d $STEP)-$1.png"; }
+px() { echo $(($1 * DENSITY / 160)); }
+tap() { adb shell input tap "$(px "$1")" "$(px "$2")"; sleep 3; }
+tap_island() { adb shell input tap $((W / 2)) "$(px 24)"; sleep 3; }
+tap_outside() { adb shell input tap $((W / 2)) $((H * 3 / 4)); sleep 3; }
+send() { adb shell am broadcast -f 32 -n $TEST/.SendReceiver --es kind "$1" >/dev/null; }
+sent() { adb logcat -d -s TestSender | grep -q "$1"; }
+resumed() { adb shell dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" | head -1; }
+island_exists() { adb shell dumpsys window windows | grep -q "PixelIsland}"; }
+# Szerokość obszaru, który odbiera dotyk: po niej widać, czy wyspa jest zwinięta.
+touch_width() {
+  adb shell dumpsys window windows | grep -A25 "PixelIsland}" | grep -m1 -oE "SkRegion\(\([0-9,]+" |
+    grep -oE "[0-9,]+$" | awk -F, '{print $3 - $1}'
+}
+is_collapsed() { [ "$(touch_width)" -lt "$(px 120)" ]; }
+is_wide() { [ "$(touch_width)" -gt "$(px 260)" ]; }
 
 adb wait-for-device
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell cmd overlay enable-exclusive --category com.android.internal.display.cutout.emulation.hole
-sleep 4
-adb logcat -c
+SIZE=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1); W=${SIZE%x*}; H=${SIZE#*x}
+DENSITY=$(adb shell wm density | grep -oE '[0-9]+' | tail -1)
+echo "ekran ${W}x${H}, gęstość $DENSITY, Android $(adb shell getprop ro.build.version.release)"
 
 echo "== Instalacja i zgody"
+adb install -r "$SENDER" >/dev/null
 adb install -r "$APK"
+adb shell pm grant $TEST android.permission.POST_NOTIFICATIONS
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
 adb shell cmd notification allow_listener $PKG/$PKG.MediaNotificationListener
 adb shell settings put secure enabled_accessibility_services $PKG/$PKG.IslandAccessibilityService
 adb shell settings put secure accessibility_enabled 1
-check "okno wyspy istnieje" "wait_for 'adb shell dumpsys window windows | grep -q \"PixelIsland}\"' 20"
-sleep 2
-adb shell dumpsys window windows | grep -A25 "PixelIsland}" | grep -E "ty=|Requested|frame=|touchable" | head -8
-adb shell dumpsys display | grep -m1 -oE "DisplayCutout\{[^}]*boundingRect=\{[^}]*\}" || true
-shot 01-spoczynek
-
-SIZE=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1); W=${SIZE%x*}; H=${SIZE#*x}
-DENSITY=$(adb shell wm density | grep -oE '[0-9]+' | tail -1)
-CX=$((W / 2))
-# Środek zwiniętej wyspy: 17 dp pod jej górną krawędzią, a ta jest przy samej górze ekranu.
-CY=$((24 * DENSITY / 160))
+check "okno wyspy istnieje" "wait_for island_exists 30"
+# Emulator tuż po starcie jest bardzo wolny.
+sleep 25
+adb logcat -c
+shot spoczynek
+check "zwinięta wyspa odbiera dotyk tylko na sobie" "is_collapsed"
 
 echo "== Otwieranie i zamykanie"
-adb shell input tap $CX $CY; sleep 2; shot 02-panel
-adb shell input tap $CX $((H * 3 / 4)); sleep 2; shot 03-zamkniety-dotknieciem-obok
+tap_island; shot panel
+check "dotknięcie otwiera panel" "is_wide"
+tap_outside
+check "dotknięcie obok zamyka panel" "wait_for is_collapsed 5"
 
-echo "== Dotyk obok zwiniętej wyspy trafia do aplikacji"
-adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3; shot 04-aplikacja
-adb shell input swipe $((W / 6)) 5 $((W / 6)) $((H / 2)) 300; sleep 2
-check "pasek stanu nadal da się rozwinąć" "adb shell dumpsys window | grep -E 'mCurrentFocus' | grep -q NotificationShade"
-adb shell cmd statusbar collapse; sleep 1
+echo "== Dotyk obok wyspy trafia do systemu"
+adb shell input swipe $((W / 6)) 5 $((W / 6)) $((H / 2)) 400
+check "pasek stanu nadal da się rozwinąć" "wait_for 'adb shell dumpsys window | grep mCurrentFocus | grep -q NotificationShade' 6"
+adb shell cmd statusbar collapse; sleep 2
 
-echo "== Powiadomienie i jego otwarcie"
-adb shell input keyevent KEYCODE_HOME; sleep 1
-adb shell "cmd notification post -S messaging --conversation 'Ania' --message 'Ania:Hej, będę za 10 minut' -c activity -a android.settings.SETTINGS wiadomosc 'Hej'" || true
-adb shell "cmd notification post -t 'Ania' -c 'activity -a android.settings.SETTINGS' test1 'Hej, bede za 10 minut'" || true
-sleep 2; shot 05-powiadomienie
-adb shell input tap $CX $((62 * DENSITY / 160)); sleep 3
+echo "== Wiadomość"
+send message; sleep 3; shot wiadomosc
+check "wiadomość pojawia się na wyspie" "is_wide"
+tap 205 70; shot po-otwarciu
 echo "na wierzchu: $(resumed)"
-check "dotknięcie powiadomienia otwiera aplikację" "resumed | grep -qi settings"
-shot 06-po-otwarciu
+check "dotknięcie otwiera aplikację nadawcy" "resumed | grep -q $TEST"
+check "otwarte powiadomienie znika z listy" "! adb shell dumpsys notification | grep -q 'NotificationRecord.*$TEST.*id=1 '"
+adb shell input keyevent KEYCODE_HOME; sleep 2
+send message; sleep 3
+tap 120 125
+check "przycisk z powiadomienia działa" "sent kind=read"
+send clear; sleep 2
+
+echo "== Rozmowy"
+send call; sleep 3; shot dzwoni
+tap 349 73
+check "odebranie rozmowy" "sent kind=answered"
+send clear; sleep 2
+check "po rozmowie wyspa się zwija" "wait_for is_collapsed 8"
+send missed; sleep 3; shot nieodebrane
+sleep 5
+check "nieodebrane połączenie nie udaje rozmowy" "wait_for is_collapsed 6"
+send clear; sleep 2
+
+echo "== Pasek postępu"
+send progress; sleep 3
+check "pobieranie pliku nie wyskakuje na wyspie" "is_collapsed"
+send clear
+
+echo "== Nawigacja"
+send navigation; sleep 3; shot nawigacja; sleep 5; shot nawigacja-zwinieta
+send clear; sleep 2
+
+echo "== Muzyka"
+send music; sleep 4; shot muzyka
+tap_island; shot muzyka-panel
+tap 205 197
+check "pauza z wyspy" "sent action=state:2"
+tap 289 135
+check "przewijanie utworu z wyspy" "sent action=seek"
+shot muzyka-po-przewinieciu
+tap_outside
+send clear; sleep 2
 
 echo "== Ekrany aplikacji"
-adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 2
-TAB_Y=$((H - 60 * DENSITY / 160))
-adb shell input tap $((W * 3 / 8)) $TAB_Y; sleep 2; shot 07-powiadomienia
-adb shell input tap $((W * 5 / 8)) $TAB_Y; sleep 2; shot 08-wyglad
-adb shell input tap $((W * 7 / 8)) $TAB_Y; sleep 2; shot 09-czas
-
-echo "== Minutnik przy zgaszonym ekranie"
-adb shell input keyevent KEYCODE_HOME; sleep 1
-adb shell input tap $CX $CY; sleep 2
-# Pierwszy przycisk szybkiego minutnika (1 min)
-adb shell input tap $((60 * DENSITY / 160)) $((105 * DENSITY / 160)); sleep 2; shot 10-minutnik
-adb shell input tap $CX $((H * 3 / 4)); sleep 1; shot 11-minutnik-zwiniety
-adb shell input keyevent KEYCODE_SLEEP
-check "alarm zadzwonił przy zgaszonym ekranie" "wait_for 'adb shell dumpsys notification --noredact | grep -q \"pkg=$PKG.*id=9002\\|NotificationRecord.*$PKG.*9002\"' 80"
-adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 2; shot 12-koniec-czasu
-adb shell input tap $CX $CY; sleep 2
-check "dotknięcie wyspy wyłącza alarm" "! adb shell dumpsys notification --noredact | grep -q 'NotificationRecord.*$PKG.*9002'"
+adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 4; shot aplikacja
+TAB_Y=$((H - $(px 60)))
+for tab in 3-powiadomienia 5-wyglad 7-czas; do
+  adb shell input tap $((W * ${tab%%-*} / 8)) $TAB_Y; sleep 3; shot "${tab#*-}"
+done
 
 echo "== Orientacja pozioma"
 adb shell settings put system accelerometer_rotation 0
-adb shell settings put system user_rotation 1; sleep 3
-check "w poziomie wyspy nie ma" "! adb shell dumpsys window windows | grep -q 'PixelIsland}'"
-adb shell settings put system user_rotation 0; sleep 3
-check "po powrocie wyspa wraca" "adb shell dumpsys window windows | grep -q 'PixelIsland}'"
+adb shell settings put system user_rotation 1; sleep 4
+shot poziomo
+check "w poziomie wyspy nie ma" "! island_exists"
+adb shell settings put system user_rotation 0; sleep 4
+check "po powrocie wyspa wraca" "island_exists"
+
+echo "== Minutnik przy zgaszonym ekranie"
+adb shell input keyevent KEYCODE_HOME; sleep 2
+tap_island
+tap 60 105; shot minutnik
+tap_outside; shot minutnik-zwiniety
+adb shell input keyevent KEYCODE_SLEEP
+check "alarm dzwoni przy zgaszonym ekranie" "wait_for 'adb shell dumpsys notification | grep -q \"NotificationRecord.*$PKG.*id=9002\"' 80"
+adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 4; shot koniec-czasu
+tap_island
+check "dotknięcie wyspy wyłącza alarm" "! adb shell dumpsys notification | grep -q 'NotificationRecord.*$PKG.*id=9002'"
 
 echo "== Awarie"
 adb logcat -d > "$OUT/logcat.txt"
-grep -A12 "FATAL EXCEPTION" "$OUT/logcat.txt" | grep -B2 -A10 "$PKG" | head -40
-check "brak awarii aplikacji" "! grep -A3 'FATAL EXCEPTION' '$OUT/logcat.txt' | grep -q '$PKG'"
+grep -A14 "FATAL EXCEPTION" "$OUT/logcat.txt" | grep -A14 "Process: $PKG" | head -40
+check "brak awarii aplikacji" "! grep -A3 'FATAL EXCEPTION' '$OUT/logcat.txt' | grep -q 'Process: $PKG'"
 
 # Zmniejszone zrzuty w logu, żeby dało się je obejrzeć bez pobierania artefaktu.
 python3 -m pip install --quiet pillow >/dev/null 2>&1 || true

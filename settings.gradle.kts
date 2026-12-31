@@ -16,3 +16,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "Pixel-Island"
 include(":app")
+// Tylko do testów na emulatorze
+include(":testsender")

@@ -35,7 +35,7 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
 
       - name: Unit tests
-        run: ./gradlew --no-daemon testDebugUnitTest --stacktrace
+        run: ./gradlew --no-daemon :app:testDebugUnitTest --stacktrace
 
       # Wydanie podpisane stałym kluczem z sekretów repozytorium.
       - name: Build signed release APK
@@ -43,14 +43,14 @@ jobs:
         run: |
           echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
           export SIGNING_KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
-          ./gradlew --no-daemon assembleRelease --stacktrace
+          ./gradlew --no-daemon :app:assembleRelease --stacktrace
           mkdir -p out && cp app/build/outputs/apk/release/app-release.apk out/Pixel-Island.apk
 
       # Bez sekretów (np. w forku) powstaje wersja testowa, która instaluje się obok wydania.
       - name: Build debug APK
         if: env.SIGNING_KEYSTORE_BASE64 == ''
         run: |
-          ./gradlew --no-daemon assembleDebug --stacktrace
+          ./gradlew --no-daemon :app:assembleDebug --stacktrace
           mkdir -p out && cp app/build/outputs/apk/debug/app-debug.apk out/Pixel-Island-debug.apk
 
       - name: APK summary

@@ -311,6 +311,7 @@ internal fun findCamera(display: Display): CameraHole? {
     if (top.isEmpty) return null
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         val bounds = RectF()
+        @Suppress("DEPRECATION") // Wersja bez drugiego argumentu jest dopiero od Androida 15.
         cutout.cutoutPath?.computeBounds(bounds, true)
         // Ekran może mieć też wycięcie u dołu; wtedy kształt obejmuje cały ekran i zostaje prostokąt.
         if (!bounds.isEmpty && bounds.bottom <= top.bottom + 1) {

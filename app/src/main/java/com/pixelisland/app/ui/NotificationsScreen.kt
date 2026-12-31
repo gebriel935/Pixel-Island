@@ -85,7 +85,7 @@ fun NotificationsScreen(options: IslandOptions) {
         }
 
         item {
-            Row(verticalAlignment = Alignment.Bottom) {
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                 Box(Modifier.weight(1f)) { SectionTitle("Historia") }
                 if (history.isNotEmpty()) {
                     TextButton(onClick = IslandRepository::clearHistory) { Text("Wyczyść") }
@@ -166,16 +166,21 @@ private fun HistoryRow(item: NotificationInfo, apps: AppLookup, onClick: () -> U
                 )
             }
             Text(
-                item.appName + ", " + DateUtils.getRelativeTimeSpanString(
-                    item.timestamp,
-                    System.currentTimeMillis(),
-                    DateUtils.MINUTE_IN_MILLIS,
-                ),
+                item.appName + ", " + relativeTime(item.timestamp),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 2.dp),
             )
         }
+    }
+}
+
+private fun relativeTime(timestamp: Long): CharSequence {
+    val now = System.currentTimeMillis()
+    return if (now - timestamp < DateUtils.MINUTE_IN_MILLIS) {
+        "przed chwilą"
+    } else {
+        DateUtils.getRelativeTimeSpanString(timestamp, now, DateUtils.MINUTE_IN_MILLIS)
     }
 }
 

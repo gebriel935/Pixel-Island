@@ -11,6 +11,7 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.VibrationEffect
@@ -32,18 +33,17 @@ class TimerAlarm(private val context: Context) {
     private val vibrator = context.getSystemService(Vibrator::class.java)
     private var listener: AlarmManager.OnAlarmListener? = null
 
-    /** Wariant z OnAlarmListener jest dokładny i nie wymaga uprawnienia do dokładnych alarmów. */
+    /** Dokładny alarm budzi telefon co do sekundy. Bez zgody systemu zostaje zwykły, który może się spóźnić. */
     fun schedule(deadlineElapsed: Long, onFire: () -> Unit) {
         cancelSchedule()
         val newListener = AlarmManager.OnAlarmListener { onFire() }
         listener = newListener
-        alarmManager.setExact(
-            AlarmManager.ELAPSED_REALTIME_WAKEUP,
-            deadlineElapsed,
-            "pixel-island:timer",
-            newListener,
-            handler,
-        )
+        val type = AlarmManager.ELAPSED_REALTIME_WAKEUP
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()) {
+            alarmManager.setExact(type, deadlineElapsed, ALARM_TAG, newListener, handler)
+        } else {
+            alarmManager.set(type, deadlineElapsed, ALARM_TAG, newListener, handler)
+        }
     }
 
     fun cancelSchedule() {
@@ -114,6 +114,7 @@ class TimerAlarm(private val context: Context) {
 
     private companion object {
         const val CHANNEL_ID = "timer_alarm"
+        const val ALARM_TAG = "pixel-island:timer"
         const val NOTIFICATION_ID = 9002
         const val RING_LIMIT_MS = 60_000L
         val VIBRATION = longArrayOf(0, 400, 250, 400, 900)

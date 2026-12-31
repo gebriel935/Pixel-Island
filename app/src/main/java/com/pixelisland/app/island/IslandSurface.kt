@@ -240,7 +240,9 @@ private fun widthOf(mode: IslandMode, state: IslandState): Dp {
             CompactContent.MEDIA -> appearance.collapsedWidth + 50
             else -> appearance.collapsedWidth + 84
         }
-        IslandMode.Headphones, IslandMode.Charging, IslandMode.TimerFinished -> minOf(330, appearance.expandedWidth)
+        // Węższe komunikaty zostawiają na widoku godzinę i ikony paska stanu.
+        IslandMode.Charging, IslandMode.TimerFinished -> minOf(284, appearance.expandedWidth)
+        IslandMode.Headphones -> minOf(330, appearance.expandedWidth)
         else -> appearance.expandedWidth
     }.dp
 }

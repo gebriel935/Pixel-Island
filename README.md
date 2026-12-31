@@ -38,7 +38,7 @@ zapasowej i można ją wyłączyć.
 Każdy push buduje APK w zakładce Actions (workflow *Build Pixel Island APK*). Lokalnie:
 
 ```
-./gradlew testDebugUnitTest assembleDebug
+./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
 
 Podpisane wydanie wymaga sekretów `SIGNING_KEYSTORE_BASE64`, `SIGNING_KEYSTORE_PASSWORD`, `SIGNING_KEY_ALIAS`

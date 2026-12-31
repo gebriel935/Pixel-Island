@@ -94,7 +94,7 @@ private fun TimerCard(timer: TimerInfo) {
                                 askNotifications.launch(Manifest.permission.POST_NOTIFICATIONS)
                             }
                         },
-                        modifier = Modifier.fillMaxWidth().height(56.dp),
+                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp).height(56.dp),
                     ) { Text("Uruchom minutnik") }
                 }
 

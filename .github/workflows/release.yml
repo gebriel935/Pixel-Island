@@ -48,7 +48,7 @@ jobs:
         run: |
           echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.jks"
           export SIGNING_KEYSTORE_PATH="$RUNNER_TEMP/release.jks"
-          ./gradlew --no-daemon testDebugUnitTest assembleRelease --stacktrace
+          ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease --stacktrace
           cp app/build/outputs/apk/release/app-release.apk "Pixel-Island-$VERSION.apk"
 
       - name: Publish release
