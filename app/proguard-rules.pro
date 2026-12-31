@@ -1,3 +1,3 @@
-# Reguły ProGuard / R8 dla Pixel Island
--keep class com.pixelisland.app.** { *; }
--dontwarn kotlin.**
+# Compose i AndroidX mają własne reguły. Zostawiamy tylko numery linii, żeby raporty błędów były czytelne.
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile

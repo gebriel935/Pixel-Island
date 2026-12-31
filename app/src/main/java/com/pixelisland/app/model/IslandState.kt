@@ -1,0 +1,194 @@
+package com.pixelisland.app.model
+
+import android.app.PendingIntent
+import android.graphics.Bitmap
+
+/**
+ * Cały stan wyspy w jednym miejscu. Czas (minutnik, stoper, utwór, rozmowa) nie jest tu
+ * odliczany co sekundę: przechowujemy punkty odniesienia, a aktualną wartość liczą funkcje
+ * przyjmujące bieżący czas. Dzięki temu nic się nie spóźnia i nic nie budzi procesora w tle.
+ */
+data class IslandState(
+    val expanded: Boolean = false,
+    val popup: IslandPopup? = null,
+    val locked: Boolean = false,
+    val media: MediaInfo = MediaInfo(),
+    val battery: BatteryInfo = BatteryInfo(),
+    val timer: TimerInfo = TimerInfo(),
+    val stopwatch: StopwatchInfo = StopwatchInfo(),
+    val call: CallInfo = CallInfo(),
+    val navigation: NavigationInfo = NavigationInfo(),
+    val headphones: HeadphonesInfo = HeadphonesInfo(),
+    val notification: NotificationInfo? = null,
+    val appearance: IslandAppearance = IslandAppearance(),
+    val options: IslandOptions = IslandOptions(),
+) {
+    /** Na ekranie blokady nie pokazujemy treści wiadomości, jeśli użytkownik tak ustawił. */
+    val hidesPrivateContent: Boolean
+        get() = locked && options.hideContentWhenLocked
+}
+
+/** Krótkie komunikaty, które same znikają. */
+enum class IslandPopup { NOTIFICATION, HEADPHONES, CHARGING, NAVIGATION }
+
+data class MediaInfo(
+    val title: String = "",
+    val artist: String = "",
+    val packageName: String = "",
+    val isPlaying: Boolean = false,
+    val artwork: Bitmap? = null,
+    val artworkAccent: Int? = null,
+    val durationMs: Long = 0L,
+    val canSeek: Boolean = false,
+    /** Pozycja w chwili [positionTakenAt] (SystemClock.elapsedRealtime). */
+    val positionMs: Long = 0L,
+    val positionTakenAt: Long = 0L,
+    val speed: Float = 1f,
+    val isSample: Boolean = false,
+) {
+    val isActive: Boolean get() = title.isNotBlank()
+
+    fun positionAt(nowElapsed: Long): Long {
+        val moved = if (isPlaying) ((nowElapsed - positionTakenAt).coerceAtLeast(0L) * speed).toLong() else 0L
+        val position = (positionMs + moved).coerceAtLeast(0L)
+        return if (durationMs > 0L) position.coerceAtMost(durationMs) else position
+    }
+
+    fun progressAt(nowElapsed: Long): Float =
+        if (durationMs > 0L) (positionAt(nowElapsed).toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+}
+
+enum class PowerSource { BATTERY, WIRED, USB, WIRELESS }
+
+data class BatteryInfo(
+    val level: Int = 100,
+    val isCharging: Boolean = false,
+    val source: PowerSource = PowerSource.BATTERY,
+)
+
+enum class TimerPhase { IDLE, RUNNING, PAUSED, FINISHED }
+
+data class TimerInfo(
+    val phase: TimerPhase = TimerPhase.IDLE,
+    val totalMs: Long = 0L,
+    /** Chwila zakończenia (SystemClock.elapsedRealtime), gdy minutnik działa. */
+    val deadlineElapsed: Long = 0L,
+    val pausedRemainingMs: Long = 0L,
+) {
+    val isActive: Boolean get() = phase == TimerPhase.RUNNING || phase == TimerPhase.PAUSED
+
+    fun remainingAt(nowElapsed: Long): Long = when (phase) {
+        TimerPhase.RUNNING -> (deadlineElapsed - nowElapsed).coerceAtLeast(0L)
+        TimerPhase.PAUSED -> pausedRemainingMs
+        TimerPhase.IDLE, TimerPhase.FINISHED -> 0L
+    }
+
+    fun progressAt(nowElapsed: Long): Float =
+        if (totalMs > 0L) (remainingAt(nowElapsed).toFloat() / totalMs).coerceIn(0f, 1f) else 0f
+}
+
+data class StopwatchInfo(
+    val isRunning: Boolean = false,
+    val startedElapsed: Long = 0L,
+    val accumulatedMs: Long = 0L,
+    val laps: List<Long> = emptyList(),
+) {
+    val isActive: Boolean get() = isRunning || accumulatedMs > 0L
+
+    fun elapsedAt(nowElapsed: Long): Long =
+        accumulatedMs + if (isRunning) (nowElapsed - startedElapsed).coerceAtLeast(0L) else 0L
+}
+
+enum class CallStatus { NONE, INCOMING, ONGOING }
+
+data class CallInfo(
+    val key: String = "",
+    val status: CallStatus = CallStatus.NONE,
+    val callerName: String = "",
+    val appName: String = "",
+    val avatar: Bitmap? = null,
+    /** Początek rozmowy (System.currentTimeMillis). */
+    val startedAt: Long = 0L,
+    val contentIntent: PendingIntent? = null,
+    val answerIntent: PendingIntent? = null,
+    val declineIntent: PendingIntent? = null,
+    val isSample: Boolean = false,
+) {
+    val isIncoming: Boolean get() = status == CallStatus.INCOMING
+    val isOngoing: Boolean get() = status == CallStatus.ONGOING
+    val isActive: Boolean get() = status != CallStatus.NONE
+
+    fun durationAt(nowWallClock: Long): Long =
+        if (startedAt > 0L) (nowWallClock - startedAt).coerceAtLeast(0L) else 0L
+}
+
+data class NavigationInfo(
+    val key: String = "",
+    val instruction: String = "",
+    val distance: String = "",
+    val summary: String = "",
+    val packageName: String = "",
+    val maneuver: Bitmap? = null,
+    val contentIntent: PendingIntent? = null,
+    val isSample: Boolean = false,
+) {
+    val isActive: Boolean get() = instruction.isNotBlank()
+}
+
+data class HeadphonesInfo(
+    val isConnected: Boolean = false,
+    val name: String = "",
+    /** 0–100 albo -1, gdy urządzenie nie podaje stanu baterii. */
+    val batteryLevel: Int = -1,
+)
+
+data class NotificationAction(val label: String, val intent: PendingIntent)
+
+data class NotificationInfo(
+    val key: String = "",
+    val packageName: String = "",
+    val appName: String = "",
+    val title: String = "",
+    val text: String = "",
+    val timestamp: Long = 0L,
+    val picture: Bitmap? = null,
+    val appIcon: Bitmap? = null,
+    val contentIntent: PendingIntent? = null,
+    val actions: List<NotificationAction> = emptyList(),
+    val autoCancel: Boolean = false,
+    val isSample: Boolean = false,
+)
+
+/** Co wyspa pokazuje i jak się zachowuje. */
+data class IslandOptions(
+    val enabled: Boolean = true,
+    val media: Boolean = true,
+    val artworkAccent: Boolean = true,
+    val notifications: Boolean = true,
+    val expandOnNotification: Boolean = false,
+    val calls: Boolean = true,
+    val navigation: Boolean = true,
+    val headphones: Boolean = true,
+    val charging: Boolean = true,
+    val haptics: Boolean = true,
+    val batteryWhenIdle: Boolean = false,
+    val hideInLandscape: Boolean = true,
+    val hideContentWhenLocked: Boolean = true,
+    val keepHistory: Boolean = true,
+)
+
+/** Wygląd i położenie. Wymiary w dp. */
+data class IslandAppearance(
+    val collapsedWidth: Int = 104,
+    val collapsedHeight: Int = 34,
+    val expandedWidth: Int = 372,
+    val cameraGap: Int = 34,
+    val cornerRadius: Int = 38,
+    val borderWidth: Float = 0f,
+    val alignToCamera: Boolean = true,
+    val offsetX: Int = 0,
+    val offsetY: Int = 8,
+    /** 0 = spokojna, 1 = sprężysta, 2 = mocno sprężysta. */
+    val bounce: Int = 1,
+    val accent: Long = 0xFF8AB4F8L,
+)

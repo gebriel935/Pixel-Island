@@ -1,8 +1,42 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Pixel Island</string>
-    <string name="channel_name">Nakładka systemowa Pixel Island</string>
-    <string name="channel_desc">Utrzymuje interaktywną wyspę Dynamic Island wokół aparatu Google Pixel 9a</string>
-    <string name="accessibility_service_label">Pixel Island • Warstwa paska statusu</string>
-    <string name="accessibility_service_description">Umożliwia wyświetlanie i obsługę dotyku wyspy Dynamic Island bezpośrednio na pasku statusu wokół przedniego aparatu Google Pixel 9a (TYPE_ACCESSIBILITY_OVERLAY) bez przesuwania wyspy w dół.</string>
+    <string name="accessibility_service_description">Pokazuje wyspę przy przednim aparacie, nad paskiem stanu. Android pozwala na to tylko usługom ułatwień dostępu. Pixel Island nie czyta ekranu i nie widzi, co robisz w innych aplikacjach.</string>
+    <string name="overlay_channel_name">Tryb zapasowy</string>
+    <string name="overlay_notification_title">Wyspa działa w trybie zapasowym</string>
+    <string name="overlay_notification_text">Dotknij, aby otworzyć ustawienia</string>
+    <string name="timer_channel_name">Alarm minutnika</string>
+
+    <!-- Wyspa -->
+    <string name="island_description">Pixel Island. Dotknij, aby otworzyć, przytrzymaj, aby przejść do ustawień.</string>
+    <string name="now">teraz</string>
+    <string name="content_hidden">Odblokuj telefon, aby zobaczyć treść</string>
+    <string name="headphones">Słuchawki</string>
+    <string name="connected">Połączono</string>
+    <string name="disconnected">Rozłączono</string>
+    <string name="charging">Ładowanie</string>
+    <string name="navigation_short">Trasa</string>
+    <string name="call_unknown">Nieznany numer</string>
+    <string name="call_incoming">Dzwoni</string>
+    <string name="call_answer">Odbierz</string>
+    <string name="call_decline">Odrzuć</string>
+    <string name="call_end">Zakończ rozmowę</string>
+    <string name="media_open">Otwórz odtwarzacz</string>
+    <string name="media_position">Pozycja utworu</string>
+    <string name="media_play">Odtwórz</string>
+    <string name="media_pause">Wstrzymaj</string>
+    <string name="media_next">Następny utwór</string>
+    <string name="media_previous">Poprzedni utwór</string>
+    <string name="pause">Pauza</string>
+    <string name="resume">Wznów</string>
+    <string name="reset">Wyzeruj</string>
+    <string name="timer_done_title">Koniec czasu</string>
+    <string name="timer_done_text">Minutnik skończył odliczanie</string>
+    <string name="timer_done_stop">Wyłącz</string>
+    <string name="timer_tap_to_stop">Wyłącz</string>
+    <string name="timer_add_minute">Dodaj minutę</string>
+    <string name="timer_stop">Zatrzymaj minutnik</string>
+    <string name="stopwatch_lap">Międzyczas</string>
+    <string name="quick_timer">Szybki minutnik</string>
+    <string name="minutes_short">%1$d min</string>
 </resources>

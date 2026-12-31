@@ -1,98 +1,72 @@
 # Pixel Island
 
-Fundament aplikacji na Androida, która rysuje animowaną wyspę w stylu Dynamic Island wokół
-przedniego aparatu – nad paskiem stanu i nad innymi aplikacjami. Bez roota.
+Interaktywna wyspa przy przednim aparacie: muzyka, powiadomienia, rozmowy, nawigacja, ładowanie, słuchawki
+i minutnik. Prawdziwa nakładka systemowa na Androida, bez roota. Kotlin i Jetpack Compose.
 
-Cel: Google Pixel 9a, Android 17 · Kotlin + Jetpack Compose · wersja 0.1.0 (fundament)
+Telefon docelowy: Google Pixel 9a. Minimalny system: Android 10.
 
-## Co działa w tej wersji
+**[Pobierz najnowszy APK](https://github.com/gebriel935/Pixel-Island/releases)**
 
-- Okno wyspy rysowane przez usługę dostępności (`TYPE_ACCESSIBILITY_OVERLAY`), widoczne nad
-  paskiem stanu i innymi aplikacjami; ustawiane na środku wycięcia aparatu (`Display.cutout`).
-- Animacja rozwijania i zwijania (sprężyna): rozmiar, promień rogów i treść zmieniają się płynnie.
-- Dotknięcie wyspy rozwija i zwija ją; dotknięcie poza nią zwija.
-- Okno ma zawsze minimalny rozmiar – zwinięta wyspa nie przechwytuje dotyku nad treścią aplikacji.
-- W orientacji poziomej wyspa jest ukrywana (aparat jest wtedy z boku).
-- Ekran ustawień: stan usługi, przełącznik „Pokaż wyspę", test animacji,
-  suwaki szerokości, wysokości i pozycji w pionie (zapis w DataStore), przywracanie domyślnych.
-- Okno z objaśnieniem, zanim użytkownik trafi do ustawień dostępności.
-- Architektura gotowa na kolejne moduły (zob. „Jak dodać funkcję").
+## Obsługa
 
-Nie ma jeszcze: powiadomień, odtwarzacza muzyki, historii, rozwijanego panelu, efektów.
+| Gest | Działanie |
+| --- | --- |
+| Dotknięcie | otwiera panel, a na powiadomieniu otwiera rozmowę |
+| Dotknięcie obok albo przesunięcie w górę | zamyka panel |
+| Przesunięcie w bok | odrzuca powiadomienie, a przy muzyce zmienia utwór |
+| Przytrzymanie | ustawienia |
 
-## Dlaczego usługa dostępności, a nie „Wyświetlanie nad innymi aplikacjami"
+## Pierwsze uruchomienie
 
-Zwykła nakładka (`SYSTEM_ALERT_WINDOW` / `TYPE_APPLICATION_OVERLAY`) jest według dokumentacji Androida
-rysowana poniżej krytycznych okien systemowych, takich jak pasek stanu. Aparat leży w obszarze paska
-stanu, więc taka wyspa byłaby pod nim, a dotyk w tym obszarze przejmowałby pasek. Nad paskiem
-może rysować tylko okno typu `TYPE_ACCESSIBILITY_OVERLAY`, dostępne dla usług dostępności.
+1. **Wyspa przy aparacie**: włącz Pixel Island w ustawieniach ułatwień dostępu. Android pozwala rysować nad paskiem
+   stanu tylko takim usługom. Usługa nie odbiera zdarzeń i nie czyta ekranu
+   ([konfiguracja](app/src/main/res/xml/accessibility_service_config.xml)).
+2. **Powiadomienia i muzyka**: daj dostęp do powiadomień.
 
-Usługa Pixel Island nie subskrybuje zdarzeń i nie czyta treści ekranu
-(`app/src/main/res/xml/accessibility_service_config.xml`).
+Jeśli przełącznik jest wyszarzony, otwórz informacje o aplikacji → menu ⋮ → „Zezwól na ustawienia z ograniczeniami”.
 
-## Pierwsze uruchomienie na telefonie
+Z włączoną Zaawansowaną ochroną Android blokuje usługi ułatwień dostępu spoza sklepu. Zostaje tryb zapasowy:
+zwykła nakładka tuż pod paskiem stanu, ze stałym powiadomieniem.
 
-1. Zainstaluj APK i otwórz Pixel Island.
-2. Dotknij „Włącz usługę dostępności" i przejdź do ustawień dostępności.
-3. Wybierz Pixel Island i włącz przełącznik.
-4. Jeśli przełącznik jest zablokowany (dotyczy aplikacji spoza sklepu, Android 13+): Ustawienia →
-   Aplikacje → Pixel Island → menu ⋮ → „Zezwól na ustawienia z ograniczeniami", potem punkt 3.
-5. Wróć do aplikacji. Jeśli wyspa nie pokrywa się z aparatem, popraw suwaki w „Wygląd i położenie".
+## Prywatność
 
-Uwaga: w Androidzie 17 włączona Zaawansowana ochrona (Advanced Protection) blokuje usługi dostępności
-z aplikacji, które nie są narzędziami dla osób z niepełnosprawnościami. Przy włączonej ochronie
-wyspa nie zadziała.
+Aplikacja nie ma dostępu do internetu. Historia powiadomień (50 ostatnich) zostaje w telefonie, nie trafia do kopii
+zapasowej i można ją wyłączyć.
 
-## Budowanie APK przez GitHub Actions
+## Budowanie
 
-1. Utwórz repozytorium na GitHubie i wgraj całą zawartość projektu, także ukryty katalog `.github`.
-2. Wejdź w Actions → „Build APK" → Run workflow (uruchamia się też po każdym pushu).
-3. Po zakończeniu pobierz artefakt `PixelIsland-debug-apk` (ZIP z plikiem `app-debug.apk`).
+Każdy push buduje APK w zakładce Actions (workflow *Build Pixel Island APK*). Lokalnie:
 
-Plik `gradle/wrapper/gradle-wrapper.jar` jest binarny; jeśli go brakuje, workflow generuje go sam.
-Lokalnie: otwórz projekt w Android Studio (JDK 17+) albo wykonaj raz `gradle wrapper --gradle-version 8.14.8`,
-a potem `./gradlew assembleDebug`. APK trafia do `app/build/outputs/apk/debug/`.
+```
+./gradlew testDebugUnitTest assembleDebug
+```
 
-Wersje: AGP 8.13.2 · Gradle 8.14.8 · Kotlin 2.2.21 · Compose BOM 2025.12.00 · compileSdk/targetSdk 36 · minSdk 31.
-Wszystkie w `gradle/libs.versions.toml` i `gradle/wrapper/gradle-wrapper.properties`.
+Podpisane wydanie wymaga sekretów `SIGNING_KEYSTORE_BASE64`, `SIGNING_KEYSTORE_PASSWORD`, `SIGNING_KEY_ALIAS`
+i `SIGNING_KEY_PASSWORD`. Nowe wydanie: podnieś `versionCode` i `versionName`, dodaj `release-notes/X.Y.Z.md`
+i wypchnij tag `vX.Y.Z`.
+
+Workflow *Test on emulator* instaluje APK na emulatorze i sprawdza okno wyspy, otwieranie powiadomień, alarm
+minutnika i orientację poziomą.
 
 ## Struktura
 
 ```
 app/src/main/java/com/pixelisland/app/
-├── PixelIslandApp.kt            Application, trzyma AppContainer
-├── MainActivity.kt              ekran ustawień
-├── core/                        AppContainer (ręczne DI), ustawienia (DataStore)
-├── island/                      logika i wygląd wyspy – bez zależności od okien Androida
-│   ├── IslandContent.kt         punkt rozszerzeń: kontrakt treści wyspy
-│   ├── IslandController.kt      stan (rozwinięta?) i rejestr treści
-│   ├── IslandGeometry.kt        wymiary zwiniętej i rozwiniętej wyspy
-│   ├── content/StatusContent.kt wbudowana treść „Wyspa działa"
-│   └── ui/IslandHost.kt         animowany kształt wyspy (Compose)
-├── overlay/                     integracja z systemem
-│   ├── IslandAccessibilityService.kt  gospodarz okna, spina ustawienia i stan
-│   ├── IslandOverlay.kt         ComposeView w WindowManager, rozmiary i pozycja okna
-│   ├── OverlayLifecycleOwner.kt cykl życia dla Compose poza Activity
-│   └── ScreenMetrics.kt         środek wycięcia aparatu, wysokość paska stanu
-└── ui/                          MainViewModel, motyw, SettingsScreen
+├── IslandAccessibilityService   gospodarz wyspy (nad paskiem stanu)
+├── IslandOverlayService         tryb zapasowy
+├── MediaNotificationListener    powiadomienia, rozmowy, nawigacja, odtwarzacze
+├── model/    stan wyspy i zasada, co jest teraz najważniejsze
+├── logic/    czysta logika z testami: filtr powiadomień, położenie, czas, kolor okładki
+├── data/     repozytorium stanu i zapis ustawień
+├── system/   okno wyspy, zdarzenia telefonu, alarm, odtwarzacze
+├── island/   wygląd i animacja wyspy
+└── ui/       ekran ustawień
 ```
 
-## Jak dodać funkcję (np. powiadomienia, muzykę)
-
-1. Zaimplementuj `IslandContent`: `id`, `priority`, `expandedContentHeight`, `Compact()`, `Expanded()`.
-2. Z własnego modułu wywołaj `container.islandController.publish(content)`,
-   a gdy treść przestaje być potrzebna – `remove(id)`. Wyspa pokazuje treść o najwyższym priorytecie.
-3. Rozwiń wyspę przez `islandController.expand()`.
-
-Zależności do dodania później:
-
-- Powiadomienia: `NotificationListenerService` + osobna zgoda „Dostęp do powiadomień".
-  Dla aplikacji spoza sklepu trzeba najpierw dać „Zezwól na ustawienia z ograniczeniami".
-- Muzyka: `MediaSessionManager.getActiveSessions(...)` – wymaga tego samego dostępu do powiadomień.
-- Wydanie: dodaj podpisywanie (keystore w sekretach GitHuba) i włącz minifikację w `app/build.gradle.kts`.
+Nowa funkcja to zwykle: pole w `IslandState`, wpis w `IslandState.mode()` albo `compactContent()` i widok w `island/`.
 
 ## Znane ograniczenia
 
-- Okno jest przezroczyste, ale w trybie rozwiniętym obejmuje wyspę z 16 dp zapasu; dotknięcie w tym
-  zapasie zwija wyspę i nie trafia do aplikacji pod spodem.
-- Wymiary domyślne (100 × 32 dp) to punkt wyjścia – dopasuj je suwakami do swojego aparatu.
+- Odpowiadanie na wiadomość z poziomu wyspy nie jest jeszcze możliwe.
+- Bateria słuchawek pojawia się tylko, gdy słuchawki i system ją udostępniają.
+- Sprawdzone urządzenia: zob. [DEVICE_TESTING.md](DEVICE_TESTING.md).

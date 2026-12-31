@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- Wygląd ekranu ustawień rysuje Compose; motyw XML tylko wyłącza pasek tytułu. -->
-    <style name="Theme.PixelIsland" parent="android:Theme.DeviceDefault.DayNight">
-        <item name="android:windowActionBar">false</item>
-        <item name="android:windowNoTitle">true</item>
-    </style>
-</resources>

@@ -2,66 +2,56 @@ package com.pixelisland.app
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.content.res.Configuration
 import android.view.accessibility.AccessibilityEvent
+import com.pixelisland.app.data.OverlayLayer
+import com.pixelisland.app.system.IslandOverlayHost
 
 /**
- * Usługa dostępności pozwalająca na utworzenie okna z typem
- * WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY.
- *
- * W systemie Android (w tym Android 17 na Google Pixel 9a) okno TYPE_STATUS_BAR
- * ma wyższy priorytet Z-order (warstwa 15) niż TYPE_APPLICATION_OVERLAY (warstwa 12),
- * przez co SystemUI przechwytuje dotyk w obszarze paska statusu wokół aparatu.
- *
- * TYPE_ACCESSIBILITY_OVERLAY znajduje się na warstwie 22 (powyżej TYPE_STATUS_BAR),
- * dzięki czemu wyspa umieszczona bezpośrednio wokół otworu przedniej kamery
- * otrzymuje zdarzenia dotykowe jako pierwsza, bez roota i bez przesuwania wyspy w dół.
+ * Gospodarz wyspy. Android pozwala rysować nad paskiem stanu i odbierać tam dotyk tylko oknom
+ * usług ułatwień dostępu. Usługa nie odbiera zdarzeń i nie czyta ekranu
+ * (zob. res/xml/accessibility_service_config.xml), a system sam uruchamia ją po restarcie telefonu.
  */
 class IslandAccessibilityService : AccessibilityService() {
 
+    private var host: IslandOverlayHost? = null
+
     override fun onServiceConnected() {
         super.onServiceConnected()
-        activeInstance = this
-        IslandStateRepository.setAccessibilityOverlayReady(true)
-
-        // Powiadom usługę nakładki, aby przełączyła okno na TYPE_ACCESSIBILITY_OVERLAY
-        // lub uruchom usługę, jeśli jeszcze nie działa.
-        val intent = Intent(this, IslandOverlayService::class.java).apply {
-            action = IslandOverlayService.ACTION_UPGRADE_TO_ACCESSIBILITY_OVERLAY
-        }
-        try {
-            startForegroundService(intent)
-        } catch (_: Exception) {
-        }
+        isRunning = true
+        // Tryb zapasowy nie jest już potrzebny, a dwie wyspy naraz byłyby błędem.
+        stopService(Intent(this, IslandOverlayService::class.java))
+        host?.stop()
+        host = IslandOverlayHost(this, OverlayLayer.ACCESSIBILITY).also { it.start() }
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // Nie odczytujemy zawartości ekranu - usługa służy wyłącznie jako kontekst
-        // dla warstwy okna TYPE_ACCESSIBILITY_OVERLAY na pasku statusu.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        host?.onConfigurationChanged()
     }
 
-    override fun onInterrupt() {
-        // Brak akcji przy przerwaniu
-    }
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) = Unit
+
+    override fun onInterrupt() = Unit
 
     override fun onUnbind(intent: Intent?): Boolean {
-        if (activeInstance === this) {
-            activeInstance = null
-        }
-        IslandStateRepository.setAccessibilityOverlayReady(false)
+        shutDown()
         return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
-        if (activeInstance === this) {
-            activeInstance = null
-        }
-        IslandStateRepository.setAccessibilityOverlayReady(false)
+        shutDown()
         super.onDestroy()
     }
 
+    private fun shutDown() {
+        isRunning = false
+        host?.stop()
+        host = null
+    }
+
     companion object {
-        @Volatile
-        var activeInstance: IslandAccessibilityService? = null
+        var isRunning: Boolean = false
             private set
     }
 }
