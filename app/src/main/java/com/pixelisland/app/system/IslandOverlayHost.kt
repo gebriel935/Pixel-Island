@@ -73,6 +73,18 @@ class IslandOverlayHost(
     private var roomHeight = 0
     private var animating = false
 
+    private val displayManager = context.getSystemService(DisplayManager::class.java)
+
+    /** Dane o aparacie mogą dojść albo zmienić się już po starcie usługi, bez zmiany konfiguracji. */
+    private val displayListener = object : DisplayManager.DisplayListener {
+        override fun onDisplayAdded(displayId: Int) = Unit
+        override fun onDisplayRemoved(displayId: Int) = Unit
+        override fun onDisplayChanged(displayId: Int) {
+            if (displayId != Display.DEFAULT_DISPLAY) return
+            if (computePlacement(IslandRepository.state.value.appearance) != placement) refresh()
+        }
+    }
+
     private data class WindowInputs(
         val enabled: Boolean,
         val hideInLandscape: Boolean,
@@ -81,6 +93,7 @@ class IslandOverlayHost(
 
     fun start() {
         monitor.start()
+        displayManager.registerDisplayListener(displayListener, null)
         IslandRepository.setActiveLayer(layer)
         scope.launch {
             IslandRepository.state
@@ -93,6 +106,7 @@ class IslandOverlayHost(
     fun stop() {
         scope.cancel()
         monitor.stop()
+        displayManager.unregisterDisplayListener(displayListener)
         detach()
         if (IslandRepository.activeLayer.value == layer) IslandRepository.setActiveLayer(null)
     }
@@ -103,6 +117,7 @@ class IslandOverlayHost(
         val state = IslandRepository.state.value
         val landscape = context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
         placement = computePlacement(state.appearance)
+        Log.i(TAG, "Położenie wyspy: $placement")
         if (state.options.enabled && !(landscape && state.options.hideInLandscape)) {
             attach()
             applyWindow()
@@ -256,7 +271,7 @@ class IslandOverlayHost(
     private fun computePlacement(appearance: IslandAppearance): IslandPlacement {
         val metrics = context.resources.displayMetrics
         val density = metrics.density
-        val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)
+        val display = displayManager.getDisplay(Display.DEFAULT_DISPLAY)
         val screenWidth = metrics.widthPixels
         val statusBar = statusBarHeight()
         if (layer == OverlayLayer.APPLICATION) {

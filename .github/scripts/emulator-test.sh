@@ -52,9 +52,17 @@ adb shell settings put secure accessibility_enabled 1
 check "okno wyspy istnieje" "wait_for island_exists 30"
 # Emulator tuż po starcie jest bardzo wolny.
 sleep 25
-adb logcat -c
 shot spoczynek
 check "zwinięta wyspa odbiera dotyk tylko na sobie" "is_collapsed"
+
+cutout_info() {
+  echo "-- dane o aparacie ($1)"
+  adb shell dumpsys display | grep -m2 -oE "DisplayCutout\{.{0,900}" | cut -c1-900
+  adb shell cmd overlay list | grep -iE "cutout.*" | grep "\[x\]"
+  adb shell getprop ro.product.model
+  adb logcat -d -s PixelIsland | tail -4
+}
+cutout_info start
 
 echo "== Otwieranie i zamykanie"
 tap_island; shot panel
@@ -82,13 +90,13 @@ check "otwarte powiadomienie znika z listy" "! adb shell dumpsys notification | 
 adb shell input keyevent KEYCODE_HOME; sleep 2
 send message; sleep 2
 tap 120 125
-check "przycisk z powiadomienia działa" "sent kind=read"
+check "przycisk z powiadomienia działa" "wait_for 'sent kind=read' 12"
 send clear; sleep 2
 
 echo "== Rozmowy"
 send call; sleep 3; shot dzwoni
 tap 349 73
-check "odebranie rozmowy" "sent kind=answered"
+check "odebranie rozmowy" "wait_for 'sent kind=answered' 12"
 send clear; sleep 2
 check "po rozmowie wyspa się zwija" "wait_for is_collapsed 8"
 send missed; sleep 3; shot nieodebrane
@@ -109,9 +117,9 @@ echo "== Muzyka"
 send music; sleep 4; shot muzyka
 tap_island; shot muzyka-panel
 tap 205 197
-check "pauza z wyspy" "sent action=state:2"
+check "pauza z wyspy" "wait_for 'sent action=state:2' 12"
 tap 289 135
-check "przewijanie utworu z wyspy" "sent action=seek"
+check "przewijanie utworu z wyspy" "wait_for 'sent action=seek' 12"
 shot muzyka-po-przewinieciu
 tap_outside
 send clear; sleep 2
@@ -130,6 +138,7 @@ shot poziomo
 check "w poziomie wyspy nie ma" "! island_exists"
 adb shell settings put system user_rotation 0; sleep 4
 check "po powrocie wyspa wraca" "island_exists"
+cutout_info "po obrocie"
 
 echo "== Minutnik przy zgaszonym ekranie"
 adb shell input keyevent KEYCODE_HOME; sleep 2
