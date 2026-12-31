@@ -183,7 +183,7 @@ object IslandRepository {
         when {
             _state.value.expanded -> Unit
             options.expandOnNotification -> expand()
-            else -> showPopup(IslandPopup.NOTIFICATION, 5_000L)
+            else -> showPopup(IslandPopup.NOTIFICATION, 6_000L)
         }
     }
 

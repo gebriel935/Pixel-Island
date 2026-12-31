@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -85,10 +86,11 @@ fun NotificationsScreen(options: IslandOptions) {
         }
 
         item {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
+            Row(verticalAlignment = Alignment.Bottom) {
                 Box(Modifier.weight(1f)) { SectionTitle("Historia") }
                 if (history.isNotEmpty()) {
-                    TextButton(onClick = IslandRepository::clearHistory) { Text("Wyczyść") }
+                    // Przycisk jest wyższy od nagłówka, więc przesuwamy go na tę samą linię tekstu.
+                    TextButton(IslandRepository::clearHistory, Modifier.offset(y = 10.dp)) { Text("Wyczyść") }
                 }
             }
         }

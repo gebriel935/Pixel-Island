@@ -68,14 +68,19 @@ check "pasek stanu nadal da się rozwinąć" "wait_for 'adb shell dumpsys window
 adb shell cmd statusbar collapse; sleep 2
 
 echo "== Wiadomość"
-send message; sleep 3; shot wiadomosc
+send message; sleep 2
 check "wiadomość pojawia się na wyspie" "is_wide"
+send clear; sleep 2
+send message; sleep 2; shot wiadomosc
+send clear; sleep 2
+# Komunikat znika po 6 s, a zrzut ekranu na emulatorze trwa długo, więc dotykamy od razu.
+send message; sleep 2
 tap 205 70; shot po-otwarciu
 echo "na wierzchu: $(resumed)"
 check "dotknięcie otwiera aplikację nadawcy" "resumed | grep -q $TEST"
 check "otwarte powiadomienie znika z listy" "! adb shell dumpsys notification | grep -q 'NotificationRecord.*$TEST.*id=1 '"
 adb shell input keyevent KEYCODE_HOME; sleep 2
-send message; sleep 3
+send message; sleep 2
 tap 120 125
 check "przycisk z powiadomienia działa" "sent kind=read"
 send clear; sleep 2

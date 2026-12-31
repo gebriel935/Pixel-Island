@@ -144,7 +144,7 @@ internal fun IncomingCallIsland(state: IslandState, actions: IslandActions) {
             state.appearance.cameraGap.dp,
             horizontalPadding = SidePadding,
             start = { OneLine(call.appName, color = IslandColors.TextMuted, small = true) },
-            end = { OneLine(stringResource(R.string.call_incoming), color = IslandColors.Green, small = true) },
+            end = { Icon(Icons.Rounded.Call, contentDescription = null, tint = IslandColors.Green, modifier = Modifier.size(16.dp)) },
         )
         CallRow(call, stringResource(R.string.call_incoming), actions, Modifier.padding(horizontal = SidePadding))
     }
