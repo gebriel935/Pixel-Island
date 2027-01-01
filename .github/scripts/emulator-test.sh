@@ -201,11 +201,15 @@ echo "== Dźwięk, bateria"
 set_volume() { adb shell cmd media_session volume --stream 3 --set "$1" >/dev/null; }
 # Zrzut trwa dłużej niż sam komunikat, więc w tym czasie powtarzamy zdarzenie.
 during() { (for value in $2; do eval "$1 $value"; sleep 0.8; done) & sleep 1.5; shot "$3"; wait; sleep 3; }
-set_volume 4; sleep 3
-set_volume 11
-check "zmiana głośności pojawia się na wyspie" "wait_for is_grown 3"
+set_volume 4; sleep 4
+echo "głośność przed: $(adb shell cmd media_session volume --stream 3 --get | tail -1)"
+press_volume() { adb shell input keyevent "KEYCODE_VOLUME_$1"; }
+press_volume UP
+check "przycisk głośności pojawia się na wyspie" "wait_for is_grown 4"
+echo "głośność po: $(adb shell cmd media_session volume --stream 3 --get | tail -1)"
+adb logcat -d -s PixelIsland | grep "Głośność" | tail -5
 sleep 2
-during set_volume "5 9 6 12 7 10" glosnosc
+during press_volume "UP UP DOWN UP UP DOWN" glosnosc
 dnd() { adb shell cmd notification set_dnd "$1" >/dev/null; }
 dnd on
 check "Nie przeszkadzać pojawia się na wyspie" "wait_for is_grown 3"
@@ -249,7 +253,8 @@ adb shell input tap $((W / 2)) $((H * 38 / 100)); sleep 1
 adb shell input tap $((W / 2)) $((H * 45 / 100)); sleep 1
 adb shell input tap $((W / 2)) $((H * 52 / 100)); sleep 1; shot ulubione
 adb shell input keyevent KEYCODE_BACK; sleep 2
-open_quick; shot szybki-panel-ulubione; tap_outside
+# Zamykamy przesunięciem w górę: dotknięcie obok trafiłoby w przełącznik pod spodem.
+open_quick; shot szybki-panel-ulubione; swipe 200 60 200 15
 TAB_Y=$((H - $(px 60)))
 for tab in 3-powiadomienia 5-wyglad 7-czas; do
   adb shell input tap $((W * ${tab%%-*} / 8)) $TAB_Y; sleep 3; shot "${tab#*-}"
@@ -259,6 +264,7 @@ echo "== Orientacja pozioma"
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1; sleep 4
 check "w poziomie wyspy nie ma" "! island_exists"
+adb logcat -d -s PixelIsland | tail -3
 adb shell settings put system user_rotation 0; sleep 4
 check "po powrocie wyspa wraca" "island_exists"
 

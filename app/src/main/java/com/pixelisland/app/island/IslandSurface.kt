@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.pixelisland.app.R
 import com.pixelisland.app.logic.IslandPlacement
+import com.pixelisland.app.logic.insetUnderCorner
 import com.pixelisland.app.logic.neckBetween
 import com.pixelisland.app.model.IslandActivity
 import com.pixelisland.app.model.IslandMode
@@ -138,18 +139,25 @@ fun IslandSurface(
         reportSettled()
     }
     LaunchedEffect(second != null) {
-        split.animateTo(if (second != null) 1f else 0f, spring(if (second != null) 0.66f else 0.9f, 190f))
+        split.animateTo(if (second != null) 1f else 0f, if (second != null) spring(0.66f, 190f) else spring(0.95f, 420f))
     }
 
     Box(
         modifier
             .fillMaxSize()
-            .drawBehind { drawNeck(placement, width.value, pillPx.toFloat(), split.value, SecondGap.toPx()) },
+            .drawBehind {
+                // Szyjka ma sens tylko przy tabletce; otwarty panel po prostu zakrywa kółko.
+                val together = split.value * (1f - openness(height.value, pillPx))
+                drawNeck(placement, width.value, pillPx.toFloat(), together, SecondGap.toPx())
+            },
     ) {
-        SecondIslandBubble(second, state, accent, placement, width, split, actions)
+        SecondIslandBubble(second, state, accent, placement, width, height, pillPx, split, actions)
         MainIsland(state, mode, accent, placement, actions, freeform, width, height, pillPx, screenWidth, panelHeights)
     }
 }
+
+/** 0 dla tabletki, 1 dla panelu. */
+private fun openness(heightPx: Float, pillPx: Int): Float = ((heightPx - pillPx) / pillPx).coerceIn(0f, 1f)
 
 private class Motion(val damping: Float, val stiffness: Float)
 
@@ -194,6 +202,8 @@ private fun BoxScope.SecondIslandBubble(
     accent: Color,
     placement: IslandPlacement,
     width: Animatable<Float, AnimationVector1D>,
+    height: Animatable<Float, AnimationVector1D>,
+    pillPx: Int,
     split: Animatable<Float, AnimationVector1D>,
     actions: IslandActions,
 ) {
@@ -209,9 +219,12 @@ private fun BoxScope.SecondIslandBubble(
             .align(Alignment.TopCenter)
             .offset {
                 val diameter = state.appearance.collapsedHeight.dp.toPx()
-                val travel = split.value * (SecondGap.toPx() + diameter)
-                val center = placement.shiftFor(width.value.roundToInt()) + width.value / 2f - diameter / 2f + travel
-                IntOffset(center.roundToInt(), placement.topPx)
+                // Im bardziej wyspa jest otwarta, tym głębiej kółko chowa się pod jej rogiem.
+                val open = openness(height.value, pillPx)
+                val inset = open * (insetUnderCorner(state.appearance.cornerRadius.dp.toPx(), diameter / 2f) + 4.dp.toPx())
+                val travel = split.value * (1f - open) * (SecondGap.toPx() + diameter)
+                val center = placement.shiftFor(width.value.roundToInt()) + width.value / 2f - diameter / 2f + travel - inset
+                IntOffset(center.roundToInt(), placement.topPx + inset.roundToInt())
             }
             .size(state.appearance.collapsedHeight.dp)
             .clip(CircleShape)
@@ -274,8 +287,8 @@ private fun BoxScope.MainIsland(
         handleSwipe(dx, dy, state, mode, actions) { buzz(HapticFeedbackConstants.CLOCK_TICK) }
     }
 
-    /** 0 dla tabletki, 1 dla panelu: tyle jest cienia i obrysu. */
-    fun openness(): Float = ((height.value - pillPx) / pillPx).coerceIn(0f, 1f)
+    /** Tyle jest cienia i obrysu. */
+    fun openness(): Float = openness(height.value, pillPx)
 
     Box(
         Modifier

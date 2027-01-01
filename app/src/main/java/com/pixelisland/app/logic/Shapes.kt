@@ -43,6 +43,15 @@ fun smoothCorner(radius: Float, budget: Float, smoothing: Float = 0.6f): SmoothC
 
 private fun radians(degrees: Float): Float = (degrees * PI / 180.0).toFloat()
 
+/**
+ * O ile kółko musi się cofnąć od obu krawędzi, żeby w całości zmieściło się pod zaokrąglonym rogiem.
+ * Bez tego wystawałoby z rogu otwartego panelu.
+ */
+fun insetUnderCorner(cornerRadius: Float, circleRadius: Float): Float {
+    val spare = cornerRadius - circleRadius
+    return if (spare <= 0f) 0f else spare * (1f - sqrt(0.5f))
+}
+
 /** Połówka szyjki łączącej dwie krople; druga połówka to odbicie względem osi. */
 data class Neck(
     val x1: Float, val y1: Float,

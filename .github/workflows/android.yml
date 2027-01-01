@@ -62,15 +62,6 @@ jobs:
             "$tools/apksigner" verify --print-certs "$apk" | grep "SHA-256 digest" | head -1
           done
 
-      # Na gałęziach roboczych APK trafia też do logu, żeby dało się go odebrać bez publikowania wydania.
-      - name: APK in log
-        if: startsWith(github.ref, 'refs/heads/claude/')
-        run: |
-          sha256sum out/*.apk
-          echo APK-BEGIN
-          base64 -w 4000 out/*.apk | sed 's/^/APK /'
-          echo APK-END
-
       - uses: actions/upload-artifact@v4
         with:
           name: Pixel-Island-APK

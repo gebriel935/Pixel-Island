@@ -5,8 +5,14 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.database.ContentObserver
 import android.media.AudioManager
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.provider.Settings
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.pixelisland.app.data.IslandRepository
 import com.pixelisland.app.model.RingerMode
@@ -17,6 +23,15 @@ class SoundMonitor(private val context: Context) {
     private val audio = context.getSystemService(AudioManager::class.java)
     private val notifications = context.getSystemService(NotificationManager::class.java)
     private var focusChangedAt = 0L
+    private var lastVolume = -1
+
+    // Zapas na wypadek, gdyby system nie przysłał nieudokumentowanego komunikatu o głośności:
+    // każda jej zmiana i tak trafia chwilę później do ustawień systemu.
+    private val settingsObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
+        override fun onChange(selfChange: Boolean, uri: Uri?) {
+            if (uri?.lastPathSegment?.startsWith("volume_music") == true) readVolume(announce = true)
+        }
+    }
 
     private val receiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -31,8 +46,7 @@ class SoundMonitor(private val context: Context) {
                     readFocus(announce = true)
                 }
                 ACTION_VOLUME -> if (intent.getIntExtra(EXTRA_STREAM, -1) == AudioManager.STREAM_MUSIC) {
-                    val before = intent.getIntExtra(EXTRA_PREVIOUS, -1)
-                    readVolume(announce = intent.getIntExtra(EXTRA_VALUE, -1) != before)
+                    readVolume(announce = true)
                 }
             }
         }
@@ -48,9 +62,13 @@ class SoundMonitor(private val context: Context) {
             addAction(ACTION_VOLUME)
         }
         ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        context.contentResolver.registerContentObserver(Settings.System.CONTENT_URI, true, settingsObserver)
     }
 
-    fun stop() = context.unregisterReceiver(receiver)
+    fun stop() {
+        context.contentResolver.unregisterContentObserver(settingsObserver)
+        context.unregisterReceiver(receiver)
+    }
 
     private fun readRinger(announce: Boolean) {
         val mode = when (audio.ringerMode) {
@@ -70,14 +88,18 @@ class SoundMonitor(private val context: Context) {
 
     private fun readVolume(announce: Boolean) {
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
-        IslandRepository.setVolume(audio.getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / max, announce)
+        val volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC)
+        val changed = volume != lastVolume
+        lastVolume = volume
+        if (changed) Log.i(TAG, "Głośność: $volume z $max")
+        IslandRepository.setVolume(volume.toFloat() / max, announce && changed)
     }
 
     private companion object {
-        // Nieudokumentowane, ale stabilne od lat. Gdyby zniknęły, po prostu nie będzie paska głośności.
+        const val TAG = "PixelIsland"
+
+        // Nieudokumentowane, ale stabilne od lat.
         const val ACTION_VOLUME = "android.media.VOLUME_CHANGED_ACTION"
         const val EXTRA_STREAM = "android.media.EXTRA_VOLUME_STREAM_TYPE"
-        const val EXTRA_VALUE = "android.media.EXTRA_VOLUME_STREAM_VALUE"
-        const val EXTRA_PREVIOUS = "android.media.EXTRA_PREV_VOLUME_STREAM_VALUE"
     }
 }

@@ -5,6 +5,7 @@ import com.pixelisland.app.logic.CameraHole
 import com.pixelisland.app.logic.formatClock
 import com.pixelisland.app.logic.formatCountdown
 import com.pixelisland.app.logic.formatStopwatch
+import com.pixelisland.app.logic.insetUnderCorner
 import com.pixelisland.app.logic.neckBetween
 import com.pixelisland.app.logic.pickAccent
 import com.pixelisland.app.logic.placeOnCamera
@@ -206,6 +207,20 @@ class IslandLogicTest {
         assertEquals(-440, place.shiftFor(200))
         assertEquals(-40, place.shiftFor(1000))
         assertEquals(0, place.shiftFor(1200))
+    }
+
+    // --- Druga wyspa ---
+
+    @Test
+    fun `schowane kolko nie wystaje spod rogu panelu`() {
+        val corner = 42f
+        val circle = 18f
+        val inset = insetUnderCorner(corner, circle)
+        // Najdalszy punkt kółka od środka rogu musi leżeć w promieniu rogu.
+        val center = circle + inset
+        val reach = kotlin.math.hypot(corner - center, corner - center) + circle
+        assertTrue("wystaje: $reach", reach <= corner + 0.01f)
+        assertEquals(0f, insetUnderCorner(18f, 18f), 0f)
     }
 
     // --- Kolor z okładki ---
