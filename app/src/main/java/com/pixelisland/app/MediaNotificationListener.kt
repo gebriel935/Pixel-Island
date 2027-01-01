@@ -213,20 +213,26 @@ class MediaNotificationListener : NotificationListenerService() {
     }
 
     /**
-     * Czy telefon ukrywa treść tego powiadomienia na ekranie blokady. System łączy w tej odpowiedzi
-     * ogólne ustawienie, ustawienia aplikacji i kanału. Gdy jej nie ma, bezpieczniej ukryć.
+     * Czy telefon ukrywa treść tego powiadomienia na ekranie blokady. Ranking zna ustawienia aplikacji
+     * i kanału, a ogólne ustawienie telefonu trzeba sprawdzić osobno. Gdy czegoś nie wiadomo, bezpieczniej ukryć.
      */
     private fun hiddenOnLock(key: String, notification: Notification, rankingMap: RankingMap?): Boolean {
         val ranking = Ranking()
-        if (rankingMap?.getRanking(key, ranking) != true) return true
-        val visibility = ranking.lockscreenVisibilityOverride
+        val known = rankingMap?.getRanking(key, ranking) == true
+        val visibility = if (known) ranking.lockscreenVisibilityOverride else Notification.VISIBILITY_PRIVATE
         val hidden = visibility == Notification.VISIBILITY_PRIVATE || visibility == Notification.VISIBILITY_SECRET ||
             notification.visibility == Notification.VISIBILITY_SECRET ||
-            // Przed Androidem 12 ranking nie uwzględnia ogólnego ustawienia telefonu.
-            (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && notification.visibility != Notification.VISIBILITY_PUBLIC &&
-                Settings.Secure.getInt(contentResolver, "lock_screen_allow_private_notifications", 0) == 0)
-        Log.i("PixelIsland", "Powiadomienie: na blokadzie ${if (hidden) "ukryte" else "jawne"}")
+            (notification.visibility != Notification.VISIBILITY_PUBLIC && !phoneShowsPrivateContent())
+        Log.i(TAG, "Powiadomienie: na blokadzie ${if (hidden) "ukryte" else "jawne"}")
         return hidden
+    }
+
+    /** Ustawienie „Powiadomienia na ekranie blokady”: czy telefon pokazuje tam całą treść. */
+    private fun phoneShowsPrivateContent(): Boolean = try {
+        Settings.Secure.getInt(contentResolver, "lock_screen_allow_private_notifications", 0) != 0
+    } catch (e: SecurityException) {
+        Log.w(TAG, "Nie można odczytać ustawienia ekranu blokady", e)
+        false
     }
 
     /** Przyciski, które da się wykonać jednym dotknięciem (bez pola do wpisywania odpowiedzi). */
@@ -319,6 +325,7 @@ class MediaNotificationListener : NotificationListenerService() {
         // Android 16: Notification.FLAG_PROMOTED_ONGOING.
         private const val FLAG_PROMOTED_ONGOING = 0x00040000
 
+        private const val TAG = "PixelIsland"
         private const val GOOGLE_MAPS = "com.google.android.apps.maps"
         private const val MAX_TEXT = 400
         private const val IMPORTANCE_DEFAULT = 3

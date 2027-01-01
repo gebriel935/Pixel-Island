@@ -309,6 +309,8 @@ phone_hides 0; send message; sleep 3; shot blokada-ukryta
 check "telefon ukrywa, więc wyspa też ukrywa" "last_visibility | grep -q ukryte"
 send clear; adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 3
 adb shell input text 1234; adb shell input keyevent KEYCODE_ENTER
+check "po odblokowaniu pojawia się kłódka" "wait_for is_grown 5"
+shot klodka
 check "po wpisaniu PIN-u wyspa wie, że telefon jest odblokowany" "wait_for is_open 6"
 sleep 4; send message; sleep 2; shot po-pinie-tresc
 # Kilka szybkich blokad i odblokowań: stan nie może się zaciąć.
@@ -317,7 +319,7 @@ for _ in 1 2 3; do
   adb shell wm dismiss-keyguard; sleep 2; adb shell input text 1234; adb shell input keyevent KEYCODE_ENTER; sleep 2
 done
 check "stan blokady nie zacina się" "wait_for is_open 6"
-adb logcat -d -s PixelIsland | grep "Blokada:" | tail -12
+adb logcat -d -s PixelIsland | grep -E "Blokada:|ekranu blokady" | tail -14
 phone_hides 1; adb shell locksettings clear --old 1234; send clear; sleep 2
 
 echo "== Awarie"
