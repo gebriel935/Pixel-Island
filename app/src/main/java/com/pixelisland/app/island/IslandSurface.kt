@@ -146,9 +146,10 @@ fun IslandSurface(
         modifier
             .fillMaxSize()
             .drawBehind {
-                // Szyjka ma sens tylko przy tabletce; otwarty panel po prostu zakrywa kółko.
-                val together = split.value * (1f - openness(height.value, pillPx))
-                drawNeck(placement, width.value, pillPx.toFloat(), together, SecondGap.toPx())
+                // Szyjka łączy tylko dwie równe krople. Gdy wyspa rośnie w dół, kółko chowa się pod nią bez szyjki.
+                if (openness(height.value, pillPx) < 0.03f) {
+                    drawNeck(placement, width.value, pillPx.toFloat(), split.value, SecondGap.toPx())
+                }
             },
     ) {
         SecondIslandBubble(second, state, accent, placement, width, height, pillPx, split, actions)

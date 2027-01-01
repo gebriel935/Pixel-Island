@@ -204,7 +204,8 @@ during() { (for value in $2; do eval "$1 $value"; sleep 0.8; done) & sleep 1.5; 
 set_volume 4; sleep 4
 echo "głośność przed: $(adb shell cmd media_session volume --stream 3 --get | tail -1)"
 press_volume() { adb shell input keyevent "KEYCODE_VOLUME_$1"; }
-press_volume UP
+# Bez muzyki pierwsze wciśnięcie tylko pokazuje suwak Androida, głośność zmienia dopiero drugie.
+press_volume UP; sleep 1; press_volume UP
 check "przycisk głośności pojawia się na wyspie" "wait_for is_grown 4"
 echo "głośność po: $(adb shell cmd media_session volume --stream 3 --get | tail -1)"
 adb logcat -d -s PixelIsland | grep "Głośność" | tail -5
