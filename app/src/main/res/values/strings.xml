@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Pixel Island</string>
-    <string name="accessibility_service_description">Pokazuje wyspę przy przednim aparacie, nad paskiem stanu. Android pozwala na to tylko usługom ułatwień dostępu. Pixel Island nie czyta ekranu i nie widzi, co robisz w innych aplikacjach.</string>
+    <string name="accessibility_service_description">Pokazuje wyspę przy przednim aparacie, nad paskiem stanu. Android pozwala na to tylko usługom ułatwień dostępu. Usługa robi też zrzut ekranu i blokuje telefon, ale tylko gdy dotkniesz tych przycisków na wyspie. Pixel Island nie czyta ekranu i nie widzi, co robisz w innych aplikacjach.</string>
     <string name="overlay_channel_name">Tryb zapasowy</string>
     <string name="overlay_notification_title">Wyspa działa w trybie zapasowym</string>
     <string name="overlay_notification_text">Dotknij, aby otworzyć ustawienia</string>
@@ -15,6 +15,29 @@
     <string name="connected">Połączono</string>
     <string name="disconnected">Rozłączono</string>
     <string name="charging">Ładowanie</string>
+    <string name="low_battery">Bateria</string>
+    <string name="ringer_sound">Dzwonek</string>
+    <string name="ringer_vibrate">Wibracje</string>
+    <string name="ringer_silent">Wyciszony</string>
+    <string name="focus_on">Cisza wł.</string>
+    <string name="focus_off">Cisza wył.</string>
+    <string name="reply">Odpowiedz</string>
+    <string name="reply_to">Napisz do: %1$s</string>
+    <string name="reply_sent">Wysłano</string>
+    <string name="send">Wyślij</string>
+    <string name="cancel">Anuluj</string>
+    <string name="second_island_description">Druga aktywność. Dotknij, aby otworzyć.</string>
+    <string name="torch">Latarka</string>
+    <string name="torch_on">Włączona</string>
+    <string name="torch_off">Wyłączona</string>
+    <string name="torch_turn_on">Włącz latarkę</string>
+    <string name="torch_turn_off">Wyłącz latarkę</string>
+    <string name="torch_brightness">Jasność latarki</string>
+    <string name="timer">Minutnik</string>
+    <string name="stopwatch">Stoper</string>
+    <string name="screenshot">Zrzut</string>
+    <string name="lock_phone">Blokada</string>
+    <string name="settings">Opcje</string>
     <string name="navigation_short">Trasa</string>
     <string name="call_unknown">Nieznany numer</string>
     <string name="call_incoming">Dzwoni</string>
@@ -37,6 +60,12 @@
     <string name="timer_add_minute">Dodaj minutę</string>
     <string name="timer_stop">Zatrzymaj minutnik</string>
     <string name="stopwatch_lap">Międzyczas</string>
-    <string name="quick_timer">Szybki minutnik</string>
     <string name="minutes_short">%1$d min</string>
+    <string-array name="quick_replies">
+        <item>OK</item>
+        <item>Zaraz odpiszę</item>
+        <item>Nie mogę teraz</item>
+        <item>Tak</item>
+        <item>Nie</item>
+    </string-array>
 </resources>

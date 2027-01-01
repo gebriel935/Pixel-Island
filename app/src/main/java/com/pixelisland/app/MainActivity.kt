@@ -2,6 +2,7 @@ package com.pixelisland.app
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.os.Build
@@ -24,6 +25,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,10 +50,25 @@ import com.pixelisland.app.ui.SetupStatus
 
 /** Ustawienia. Sama wyspa żyje w usłudze, więc działa także po zamknięciu tego ekranu. */
 class MainActivity : ComponentActivity() {
+
+    /** Zakładka, o którą poprosiła wyspa; zerowana po przejściu do niej. */
+    private var requestedTab by mutableStateOf<String?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { PixelIslandTheme { AppShell() } }
+        if (savedInstanceState == null) requestedTab = intent.getStringExtra(EXTRA_TAB)
+        setContent { PixelIslandTheme { AppShell(requestedTab, onTabOpened = { requestedTab = null }) } }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        requestedTab = intent.getStringExtra(EXTRA_TAB)
+    }
+
+    companion object {
+        const val EXTRA_TAB = "tab"
+        const val TAB_CLOCK = "CLOCK"
     }
 }
 
@@ -63,12 +80,18 @@ private enum class Tab(val label: String, val icon: ImageVector) {
 }
 
 @Composable
-private fun AppShell() {
+private fun AppShell(requestedTab: String?, onTabOpened: () -> Unit) {
     val context = LocalContext.current
     val state by IslandRepository.state.collectAsStateWithLifecycle()
     val layer by IslandRepository.activeLayer.collectAsStateWithLifecycle()
     var setup by remember { mutableStateOf(readSetup(context)) }
     var tab by rememberSaveable { mutableStateOf(Tab.HOME) }
+
+    LaunchedEffect(requestedTab) {
+        val target = Tab.entries.firstOrNull { it.name == requestedTab } ?: return@LaunchedEffect
+        tab = target
+        onTabOpened()
+    }
 
     // Zgody zmienia się w Ustawieniach systemu, więc sprawdzamy je po każdym powrocie.
     LifecycleResumeEffect(Unit) {

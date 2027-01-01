@@ -2,11 +2,14 @@ package com.pixelisland.app.system
 
 import android.app.ActivityOptions
 import android.app.PendingIntent
+import android.app.RemoteInput
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.os.Build
+import android.os.Bundle
 import android.util.Log
+import com.pixelisland.app.model.ReplyTarget
 
 private const val TAG = "PixelIsland"
 
@@ -28,6 +31,22 @@ fun PendingIntent.sendFromIsland(context: Context): Boolean = try {
 } catch (e: PendingIntent.CanceledException) {
     Log.i(TAG, "Intencja z powiadomienia już wygasła", e)
     false
+}
+
+/** Odsyła odpowiedź do aplikacji dokładnie tak, jak robi to systemowa lista powiadomień. */
+fun ReplyTarget.send(context: Context, text: String): Boolean {
+    val answer = Intent().addFlags(Intent.FLAG_RECEIVER_FOREGROUND)
+    val results = Bundle()
+    inputs.filter { it.allowFreeFormInput }.forEach { results.putCharSequence(it.resultKey, text) }
+    RemoteInput.addResultsToIntent(inputs.toTypedArray(), answer, results)
+    RemoteInput.setResultsSource(answer, RemoteInput.SOURCE_FREE_FORM_INPUT)
+    return try {
+        intent.send(context, 0, answer)
+        true
+    } catch (e: PendingIntent.CanceledException) {
+        Log.i(TAG, "Na to powiadomienie nie można już odpowiedzieć", e)
+        false
+    }
 }
 
 fun Context.openApp(packageName: String): Boolean {

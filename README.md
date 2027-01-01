@@ -1,7 +1,7 @@
 # Pixel Island
 
-Interaktywna wyspa przy przednim aparacie: muzyka, powiadomienia, rozmowy, nawigacja, ładowanie, słuchawki
-i minutnik. Prawdziwa nakładka systemowa na Androida, bez roota. Kotlin i Jetpack Compose.
+Interaktywna wyspa przy przednim aparacie: muzyka, powiadomienia z odpowiadaniem, rozmowy, nawigacja, aktywności
+na żywo, latarka, dźwięk, ładowanie, słuchawki i minutnik. Prawdziwa nakładka systemowa na Androida, bez roota. Kotlin i Jetpack Compose.
 
 Telefon docelowy: Google Pixel 9a. Minimalny system: Android 10.
 
@@ -13,13 +13,17 @@ Telefon docelowy: Google Pixel 9a. Minimalny system: Android 10.
 | --- | --- |
 | Dotknięcie | otwiera panel, a na powiadomieniu otwiera rozmowę |
 | Dotknięcie obok albo przesunięcie w górę | zamyka panel |
-| Przesunięcie w bok | odrzuca powiadomienie, a przy muzyce zmienia utwór |
-| Przytrzymanie | ustawienia |
+| Przesunięcie w bok | odrzuca powiadomienie, przy zwiniętej wyspie zmienia utwór, a w panelu przechodzi do kolejnej rzeczy |
+| Dotknięcie kółka obok | otwiera drugą aktywność |
+| Przytrzymanie | ustawienia, a na powiadomieniu cała treść |
+
+W ustawieniach można włączyć „Przytrzymaj, aby rozwinąć”: wtedy dotknięcie otwiera aplikację, jak w iPhonie.
 
 ## Pierwsze uruchomienie
 
 1. **Wyspa przy aparacie**: włącz Pixel Island w ustawieniach ułatwień dostępu. Android pozwala rysować nad paskiem
-   stanu tylko takim usługom. Usługa nie odbiera zdarzeń i nie czyta ekranu
+   stanu tylko takim usługom. Usługa nie odbiera zdarzeń i nie czyta ekranu.
+   Zrzut ekranu i blokadę telefonu wykonuje tylko po dotknięciu tych przycisków na wyspie
    ([konfiguracja](app/src/main/res/xml/accessibility_service_config.xml)).
 2. **Powiadomienia i muzyka**: daj dostęp do powiadomień.
 
@@ -45,6 +49,8 @@ Podpisane wydanie wymaga sekretów `SIGNING_KEYSTORE_BASE64`, `SIGNING_KEYSTORE_
 i `SIGNING_KEY_PASSWORD`. Nowe wydanie: podnieś `versionCode` i `versionName`, dodaj `release-notes/X.Y.Z.md`
 i wypchnij tag `vX.Y.Z`.
 
+Krój pisma na wyspie to [Inter](https://github.com/rsms/inter), licencja OFL ([treść](licenses/Inter-OFL.txt)).
+
 Workflow *Test on emulator* instaluje APK na emulatorze i sprawdza okno wyspy, otwieranie powiadomień, alarm
 minutnika i orientację poziomą.
 
@@ -67,6 +73,7 @@ Nowa funkcja to zwykle: pole w `IslandState`, wpis w `IslandState.mode()` albo `
 
 ## Znane ograniczenia
 
-- Odpowiadanie na wiadomość z poziomu wyspy nie jest jeszcze możliwe.
+- Wyskakujące okienko Androida może pojawić się pod wyspą; można je wyłączyć osobno dla każdej aplikacji.
+- Przyciski wyciszenia i głośnika w rozmowie ma tylko systemowa aplikacja Telefon.
 - Bateria słuchawek pojawia się tylko, gdy słuchawki i system ją udostępniają.
 - Sprawdzone urządzenia: zob. [DEVICE_TESTING.md](DEVICE_TESTING.md).

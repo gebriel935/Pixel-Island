@@ -12,6 +12,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.pixelisland.app.data.IslandRepository
 import com.pixelisland.app.data.MediaControls
+import com.pixelisland.app.model.MediaAction
 import com.pixelisland.app.model.MediaInfo
 
 /**
@@ -112,6 +113,9 @@ class MediaSessions(
             positionMs = state?.position?.coerceAtLeast(0L) ?: 0L,
             positionTakenAt = state?.lastPositionUpdateTime?.takeIf { it > 0L } ?: SystemClock.elapsedRealtime(),
             speed = state?.playbackSpeed?.takeIf { it > 0f } ?: 1f,
+            actions = state?.customActions.orEmpty().mapNotNull { action ->
+                apps.resourceIcon(packageName, action.icon)?.let { MediaAction(action.action, action.name.toString(), it) }
+            }.take(2),
         )
     }
 
@@ -125,6 +129,12 @@ class MediaSessions(
             accent = artwork.accentColor()
         }
         return accent
+    }
+
+    override fun custom(actionId: String) {
+        val controller = current ?: return
+        val action = controller.playbackState?.customActions?.firstOrNull { it.action == actionId } ?: return
+        controller.transportControls.sendCustomAction(action, action.extras)
     }
 
     override fun playPause() {

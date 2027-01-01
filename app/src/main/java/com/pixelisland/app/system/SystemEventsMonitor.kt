@@ -20,13 +20,15 @@ import com.pixelisland.app.data.IslandRepository
 import com.pixelisland.app.model.HeadphonesInfo
 import com.pixelisland.app.model.PowerSource
 
-/** Zdarzenia z telefonu: ładowanie, słuchawki, ekran i blokada. */
+/** Zdarzenia z telefonu: ładowanie, słuchawki, ekran i blokada, a przez osobne klasy latarka i dźwięk. */
 class SystemEventsMonitor(
     private val context: Context,
     private val onScreenChanged: (isOn: Boolean) -> Unit,
 ) {
     private val audio = context.getSystemService(AudioManager::class.java)
     private val keyguard = context.getSystemService(KeyguardManager::class.java)
+    private val torch = TorchMonitor(context)
+    private val sound = SoundMonitor(context)
     private var batteryKnown = false
 
     private val systemReceiver = object : BroadcastReceiver() {
@@ -38,7 +40,7 @@ class SystemEventsMonitor(
                     readLock()
                     onScreenChanged(true)
                 }
-                Intent.ACTION_USER_PRESENT -> readLock()
+                Intent.ACTION_USER_PRESENT -> IslandRepository.onUnlocked()
             }
         }
     }
@@ -73,9 +75,13 @@ class SystemEventsMonitor(
             ContextCompat.RECEIVER_EXPORTED,
         )
         audio.registerAudioDeviceCallback(audioCallback, null)
+        torch.start()
+        sound.start()
     }
 
     fun stop() {
+        torch.stop()
+        sound.stop()
         context.unregisterReceiver(systemReceiver)
         context.unregisterReceiver(headsetBatteryReceiver)
         audio.unregisterAudioDeviceCallback(audioCallback)

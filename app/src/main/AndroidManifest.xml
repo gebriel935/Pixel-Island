@@ -24,6 +24,9 @@
     <uses-feature
         android:name="android.hardware.bluetooth"
         android:required="false" />
+    <uses-feature
+        android:name="android.hardware.camera.flash"
+        android:required="false" />
 
     <!-- Nazwy, ikony i otwieranie aplikacji, z których przychodzą powiadomienia -->
     <queries>
@@ -82,6 +85,20 @@
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="interactive_island_overlay" />
+        </service>
+
+        <service
+            android:name=".IslandTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_island"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
         </service>
 
         <receiver

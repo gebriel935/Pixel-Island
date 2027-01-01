@@ -1,6 +1,7 @@
 package com.pixelisland.app.model
 
 import android.app.PendingIntent
+import android.app.RemoteInput
 import android.graphics.Bitmap
 
 /**
@@ -10,6 +11,10 @@ import android.graphics.Bitmap
  */
 data class IslandState(
     val expanded: Boolean = false,
+    /** Wybrany panel; `null` oznacza najważniejszy z tych, które teraz są. */
+    val panel: IslandPanel? = null,
+    /** Trwa pisanie odpowiedzi, więc okno wyspy przejmuje klawiaturę. */
+    val replying: Boolean = false,
     val popup: IslandPopup? = null,
     val locked: Boolean = false,
     val media: MediaInfo = MediaInfo(),
@@ -18,6 +23,9 @@ data class IslandState(
     val stopwatch: StopwatchInfo = StopwatchInfo(),
     val call: CallInfo = CallInfo(),
     val navigation: NavigationInfo = NavigationInfo(),
+    val live: LiveInfo? = null,
+    val torch: TorchInfo = TorchInfo(),
+    val sound: SoundInfo = SoundInfo(),
     val headphones: HeadphonesInfo = HeadphonesInfo(),
     val notification: NotificationInfo? = null,
     val appearance: IslandAppearance = IslandAppearance(),
@@ -29,7 +37,9 @@ data class IslandState(
 }
 
 /** Krótkie komunikaty, które same znikają. */
-enum class IslandPopup { NOTIFICATION, HEADPHONES, CHARGING, NAVIGATION }
+enum class IslandPopup {
+    NOTIFICATION, NAVIGATION, HEADPHONES, CHARGING, LOW_BATTERY, UNLOCKED, SOUND_MODE, FOCUS, VOLUME, REPLY_SENT,
+}
 
 data class MediaInfo(
     val title: String = "",
@@ -44,6 +54,8 @@ data class MediaInfo(
     val positionMs: Long = 0L,
     val positionTakenAt: Long = 0L,
     val speed: Float = 1f,
+    /** Dodatkowe przyciski odtwarzacza, np. polubienie albo losowa kolejność. */
+    val actions: List<MediaAction> = emptyList(),
     val isSample: Boolean = false,
 ) {
     val isActive: Boolean get() = title.isNotBlank()
@@ -57,6 +69,8 @@ data class MediaInfo(
     fun progressAt(nowElapsed: Long): Float =
         if (durationMs > 0L) (positionAt(nowElapsed).toFloat() / durationMs).coerceIn(0f, 1f) else 0f
 }
+
+data class MediaAction(val id: String, val label: String, val icon: Bitmap)
 
 enum class PowerSource { BATTERY, WIRED, USB, WIRELESS }
 
@@ -135,6 +149,54 @@ data class NavigationInfo(
     val isActive: Boolean get() = instruction.isNotBlank()
 }
 
+/**
+ * Aktywność na żywo z innej aplikacji: dostawa, przejazd, pobieranie, odliczanie.
+ * Powstaje z trwającego powiadomienia i znika razem z nim.
+ */
+data class LiveInfo(
+    val key: String = "",
+    val packageName: String = "",
+    val appName: String = "",
+    val title: String = "",
+    val text: String = "",
+    /** Krótki tekst obok aparatu, np. „5 min”. */
+    val shortText: String = "",
+    /** 0–1 albo `null`, gdy aplikacja nie podaje postępu. */
+    val progress: Float? = null,
+    /** Punkt odniesienia zegara (System.currentTimeMillis) albo 0, gdy nic nie odlicza. */
+    val clockBase: Long = 0L,
+    val clockCountsDown: Boolean = false,
+    /** Aplikacja sama oznaczyła to jako aktywność na żywo; zwykłe pobieranie pliku jest mniej ważne. */
+    val isPromoted: Boolean = false,
+    val icon: Bitmap? = null,
+    val contentIntent: PendingIntent? = null,
+    val actions: List<NotificationAction> = emptyList(),
+    val postedAt: Long = 0L,
+    val isSample: Boolean = false,
+) {
+    val hasClock: Boolean get() = clockBase > 0L
+
+    fun clockAt(nowWallClock: Long): Long =
+        (if (clockCountsDown) clockBase - nowWallClock else nowWallClock - clockBase).coerceAtLeast(0L)
+}
+
+data class TorchInfo(
+    val isAvailable: Boolean = false,
+    val isOn: Boolean = false,
+    val level: Int = 1,
+    /** 1 oznacza, że telefon nie pozwala regulować jasności. */
+    val maxLevel: Int = 1,
+)
+
+enum class RingerMode { SOUND, VIBRATE, SILENT }
+
+data class SoundInfo(
+    val ringer: RingerMode = RingerMode.SOUND,
+    val doNotDisturb: Boolean = false,
+    /** Głośność multimediów 0–1. */
+    val volume: Float = 0f,
+)
+
 data class HeadphonesInfo(
     val isConnected: Boolean = false,
     val name: String = "",
@@ -143,6 +205,9 @@ data class HeadphonesInfo(
 )
 
 data class NotificationAction(val label: String, val intent: PendingIntent)
+
+/** Gdzie wysłać odpowiedź wpisaną na wyspie. */
+data class ReplyTarget(val intent: PendingIntent, val inputs: List<RemoteInput>)
 
 data class NotificationInfo(
     val key: String = "",
@@ -155,9 +220,14 @@ data class NotificationInfo(
     val appIcon: Bitmap? = null,
     val contentIntent: PendingIntent? = null,
     val actions: List<NotificationAction> = emptyList(),
+    val reply: ReplyTarget? = null,
+    /** Podpowiedzi odpowiedzi od systemu; puste, gdy telefon ich nie przygotował. */
+    val smartReplies: List<String> = emptyList(),
     val autoCancel: Boolean = false,
     val isSample: Boolean = false,
-)
+) {
+    val canReply: Boolean get() = reply != null || isSample
+}
 
 /** Co wyspa pokazuje i jak się zachowuje. */
 data class IslandOptions(
@@ -168,6 +238,16 @@ data class IslandOptions(
     val expandOnNotification: Boolean = false,
     val calls: Boolean = true,
     val navigation: Boolean = true,
+    val liveActivities: Boolean = true,
+    val downloads: Boolean = true,
+    val torch: Boolean = true,
+    val soundModes: Boolean = true,
+    val volume: Boolean = true,
+    val unlock: Boolean = true,
+    /** Druga aktywność dostaje własne kółko obok wyspy. */
+    val secondIsland: Boolean = true,
+    /** Dotknięcie otwiera aplikację, a przytrzymanie rozwija wyspę. */
+    val holdToExpand: Boolean = false,
     val headphones: Boolean = true,
     val charging: Boolean = true,
     val haptics: Boolean = true,
@@ -179,11 +259,11 @@ data class IslandOptions(
 
 /** Wygląd i położenie. Wymiary w dp. */
 data class IslandAppearance(
-    val collapsedWidth: Int = 104,
-    val collapsedHeight: Int = 34,
-    val expandedWidth: Int = 372,
+    val collapsedWidth: Int = 122,
+    val collapsedHeight: Int = 36,
+    val expandedWidth: Int = 388,
     val cameraGap: Int = 34,
-    val cornerRadius: Int = 38,
+    val cornerRadius: Int = 42,
     val borderWidth: Float = 0f,
     val alignToCamera: Boolean = true,
     val offsetX: Int = 0,

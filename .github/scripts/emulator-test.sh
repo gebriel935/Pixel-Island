@@ -23,14 +23,21 @@ tap_island() { adb shell input tap $((W / 2)) "$(px 24)"; sleep 3; }
 tap_outside() { adb shell input tap $((W / 2)) $((H * 3 / 4)); sleep 3; }
 send() { adb shell am broadcast -f 32 -n $TEST/.SendReceiver --es kind "$1" >/dev/null; }
 sent() { adb logcat -d -s TestSender | grep -q "$1"; }
+logged() { adb logcat -d -s PixelIsland | grep -q "$1"; }
+swipe() { adb shell input swipe "$(px "$1")" "$(px "$2")" "$(px "$3")" "$(px "$4")" 220; sleep 3; }
+is_asleep() { adb shell dumpsys power | grep -qE "mWakefulness=(Asleep|Dozing)"; }
+keyboard_shown() { adb shell dumpsys input_method | grep -q "mInputShown=true"; }
 resumed() { adb shell dumpsys activity activities | grep -E "topResumedActivity|mResumedActivity" | head -1; }
 island_exists() { adb shell dumpsys window windows | grep -q "PixelIsland}"; }
 # Szerokość obszaru, który odbiera dotyk: po niej widać, czy wyspa jest zwinięta.
+touch_region() { adb shell dumpsys window windows | grep -A25 "PixelIsland}" | grep -m1 -oE "SkRegion\(.*"; }
+has_second_island() { [ "$(touch_region | grep -oE "\([0-9]+,[0-9]+,[0-9]+,[0-9]+\)" | wc -l)" -ge 2 ]; }
 touch_width() {
   adb shell dumpsys window windows | grep -A25 "PixelIsland}" | grep -m1 -oE "SkRegion\(\([0-9,]+" |
     grep -oE "[0-9,]+$" | awk -F, '{print $3 - $1}'
 }
-is_collapsed() { [ "$(touch_width)" -lt "$(px 120)" ]; }
+is_collapsed() { [ "$(touch_width)" -lt "$(px 130)" ]; }
+is_grown() { [ "$(touch_width)" -gt "$(px 140)" ]; }
 is_wide() { [ "$(touch_width)" -gt "$(px 260)" ]; }
 
 adb wait-for-device
@@ -49,30 +56,32 @@ adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
 adb shell cmd notification allow_listener $PKG/$PKG.MediaNotificationListener
 adb shell settings put secure enabled_accessibility_services $PKG/$PKG.IslandAccessibilityService
 adb shell settings put secure accessibility_enabled 1
+adb shell settings put secure show_ime_with_hard_keyboard 1
 check "okno wyspy istnieje" "wait_for island_exists 30"
 # Emulator tuż po starcie jest bardzo wolny.
 sleep 25
 shot spoczynek
 check "zwinięta wyspa odbiera dotyk tylko na sobie" "is_collapsed"
+echo "obszar dotyku: $(touch_region)"
+adb logcat -d -s PixelIsland | tail -4
 
-cutout_info() {
-  echo "-- dane o aparacie ($1)"
-  adb shell dumpsys display | grep -m2 -oE "DisplayCutout\{.{0,900}" | cut -c1-900
-  adb shell cmd overlay list | grep -iE "cutout.*" | grep "\[x\]"
-  adb shell getprop ro.product.model
-  adb logcat -d -s PixelIsland | tail -4
-}
-cutout_info start
+# Kafelki szybkiego panelu: 6, gdy jest latarka, a 5 bez niej.
+if logged "Latarka: poziomy"; then
+  TORCH=1; TILE_TIMER=114; TILE_SHOT=236; TILE_LOCK=298
+else
+  TORCH=0; TILE_TIMER=132; TILE_SHOT=205; TILE_LOCK=279
+fi
+echo "latarka: $TORCH"
 
 echo "== Otwieranie i zamykanie"
-tap_island; shot panel
+tap_island; shot szybki-panel
 check "dotknięcie otwiera panel" "is_wide"
 tap_outside
 check "dotknięcie obok zamyka panel" "wait_for is_collapsed 5"
 
 echo "== Dotyk obok wyspy trafia do systemu"
 adb shell input swipe $((W / 6)) 5 $((W / 6)) $((H / 2)) 400
-check "pasek stanu nadal da się rozwinąć" "wait_for 'adb shell dumpsys window | grep mCurrentFocus | grep -q NotificationShade' 6"
+check "pasek stanu nadal da się rozwinąć" "wait_for 'adb shell dumpsys window | grep mCurrentFocus | grep -q NotificationShade' 8"
 adb shell cmd statusbar collapse; sleep 2
 
 echo "== Wiadomość"
@@ -83,19 +92,36 @@ send message; sleep 2; shot wiadomosc
 send clear; sleep 2
 # Komunikat znika po 6 s, a zrzut ekranu na emulatorze trwa długo, więc dotykamy od razu.
 send message; sleep 2
-tap 205 70; shot po-otwarciu
+tap 205 74; shot po-otwarciu
 echo "na wierzchu: $(resumed)"
 check "dotknięcie otwiera aplikację nadawcy" "resumed | grep -q $TEST"
 check "otwarte powiadomienie znika z listy" "! adb shell dumpsys notification | grep -q 'NotificationRecord.*$TEST.*id=1 '"
 adb shell input keyevent KEYCODE_HOME; sleep 2
 send message; sleep 2
-tap 120 125
+tap 295 136
 check "przycisk z powiadomienia działa" "wait_for 'sent kind=read' 12"
 send clear; sleep 2
 
+echo "== Odpowiadanie z wyspy"
+send message; sleep 2
+tap 115 136; sleep 2; shot odpowiedz
+check "klawiatura się otwiera" "wait_for keyboard_shown 10"
+adb shell input text "Juz%sjade"; sleep 2
+tap 205 188; sleep 1; shot odpowiedz-wpisana
+check "pisanie nie zamyka panelu" "is_wide"
+tap 364 188; shot odpowiedz-wyslana
+check "odpowiedź dociera do aplikacji" "wait_for 'sent \"odpowiedz=.Juz jade\"' 12"
+check "klawiatura wraca do aplikacji pod spodem" "wait_for '! adb shell dumpsys window | grep mCurrentFocus | grep -q PixelIsland' 6"
+adb shell input keyevent KEYCODE_HOME; sleep 1
+send message; sleep 2
+tap 115 136; tap 52 136; shot odpowiedz-podpowiedz
+adb shell input keyevent KEYCODE_BACK; sleep 2; adb shell input keyevent KEYCODE_BACK; sleep 2; shot odpowiedz-wstecz
+check "sama podpowiedź niczego nie wysyła" "! sent 'odpowiedz=.OK'"
+tap_outside; send clear; sleep 2
+
 echo "== Rozmowy"
 send call; sleep 3; shot dzwoni
-tap 349 73
+tap 357 51
 check "odebranie rozmowy" "wait_for 'sent kind=answered' 12"
 send clear; sleep 2
 check "po rozmowie wyspa się zwija" "wait_for is_collapsed 8"
@@ -104,28 +130,82 @@ sleep 5
 check "nieodebrane połączenie nie udaje rozmowy" "wait_for is_collapsed 6"
 send clear; sleep 2
 
-echo "== Pasek postępu"
-send progress; sleep 3
-check "pobieranie pliku nie wyskakuje na wyspie" "is_collapsed"
-send clear
+echo "== Aktywności na żywo"
+send live; sleep 3; shot na-zywo
+check "dostawa zajmuje wyspę" "is_grown"
+tap_island; shot na-zywo-panel
+tap_outside
+send clear; sleep 2
+check "po zakończeniu znika" "wait_for is_collapsed 8"
+send download; sleep 3; shot pobieranie
+check "pobieranie pokazuje postęp" "is_grown"
+send clear; sleep 2
 
 echo "== Nawigacja"
 send navigation; sleep 3; shot nawigacja; sleep 5; shot nawigacja-zwinieta
 send clear; sleep 2
 
-echo "== Muzyka"
+echo "== Muzyka i dwie wyspy"
 send music; sleep 4; shot muzyka
+check "jedna aktywność to jedna wyspa" "! has_second_island"
+send live; sleep 3; shot dwie-wyspy
+check "druga aktywność dostaje kółko" "has_second_island"
+echo "obszar dotyku: $(touch_region)"
+tap 319 26; shot druga-otwarta
+check "dotknięcie kółka otwiera panel" "is_wide"
+tap_outside
+send clear; sleep 2; send music; sleep 3
 tap_island; shot muzyka-panel
-tap 205 197
+tap 205 160
 check "pauza z wyspy" "wait_for 'sent action=state:2' 12"
-tap 289 135
+tap 250 112
 check "przewijanie utworu z wyspy" "wait_for 'sent action=seek' 12"
+tap 51 160
+check "przycisk odtwarzacza (polubienie)" "wait_for 'sent action=custom:like' 12"
 shot muzyka-po-przewinieciu
+swipe 320 75 90 75; shot przesuniety-panel
+check "przesunięcie w bok nie zamyka wyspy" "is_wide"
 tap_outside
 send clear; sleep 2
 
+echo "== Dźwięk, bateria"
+adb shell cmd media_session volume --stream 3 --set 4 >/dev/null; sleep 3
+adb shell cmd media_session volume --stream 3 --set 11 >/dev/null; sleep 1
+check "zmiana głośności pojawia się na wyspie" "is_grown"
+sleep 3; adb shell cmd media_session volume --stream 3 --set 6 >/dev/null; shot glosnosc; sleep 2
+adb shell cmd notification set_dnd on; sleep 1
+check "Nie przeszkadzać pojawia się na wyspie" "is_grown"
+sleep 3; adb shell cmd notification set_dnd off; shot nie-przeszkadzac; sleep 3
+adb shell cmd audio set-ringer-mode VIBRATE >/dev/null 2>&1; shot wibracje; sleep 2
+adb shell cmd audio set-ringer-mode NORMAL >/dev/null 2>&1; sleep 3
+adb shell dumpsys battery unplug; adb shell dumpsys battery set level 50; sleep 4
+adb shell dumpsys battery set level 18; sleep 1
+check "słaba bateria pojawia się na wyspie" "is_grown"
+shot slaba-bateria; sleep 4
+adb shell dumpsys battery set ac 1; shot ladowanie; sleep 4
+adb shell dumpsys battery reset; sleep 5
+
+if [ "$TORCH" = 1 ]; then
+  echo "== Latarka"
+  tap_island; tap 52 81; shot latarka-kafelek
+  tap_outside; shot latarka-zwinieta
+  check "świecąca latarka zajmuje wyspę" "is_grown"
+  tap_island; shot latarka-panel
+  tap 54 75; tap_outside
+  check "latarkę da się wyłączyć" "wait_for is_collapsed 8"
+fi
+
+echo "== Zrzut ekranu z wyspy"
+shots_count() { adb shell ls /sdcard/Pictures/Screenshots 2>/dev/null | wc -l; }
+BEFORE=$(shots_count)
+tap_island; tap $TILE_SHOT 81
+check "przycisk robi zrzut ekranu" "wait_for '[ \$(shots_count) -gt $BEFORE ]' 15"
+sleep 6
+
 echo "== Ekrany aplikacji"
 adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 4; shot aplikacja
+adb shell input swipe $((W / 2)) $((H * 3 / 4)) $((W / 2)) $((H / 5)) 600; sleep 2; shot aplikacja-nizej
+adb shell input swipe $((W / 2)) $((H * 3 / 4)) $((W / 2)) $((H / 8)) 600; sleep 2; shot aplikacja-dol
 TAB_Y=$((H - $(px 60)))
 for tab in 3-powiadomienia 5-wyglad 7-czas; do
   adb shell input tap $((W * ${tab%%-*} / 8)) $TAB_Y; sleep 3; shot "${tab#*-}"
@@ -134,22 +214,32 @@ done
 echo "== Orientacja pozioma"
 adb shell settings put system accelerometer_rotation 0
 adb shell settings put system user_rotation 1; sleep 4
-shot poziomo
 check "w poziomie wyspy nie ma" "! island_exists"
 adb shell settings put system user_rotation 0; sleep 4
 check "po powrocie wyspa wraca" "island_exists"
-cutout_info "po obrocie"
 
 echo "== Minutnik przy zgaszonym ekranie"
 adb shell input keyevent KEYCODE_HOME; sleep 2
-tap_island
-tap 60 105; shot minutnik
+tap_island; tap $TILE_TIMER 81; shot minutnik-wybor
+tap 70 161; shot minutnik
 tap_outside; shot minutnik-zwiniety
+tap_island
+tap 163 51; tap 163 51; shot minutnik-plus
+tap 107 51; tap_outside
+check "minutnik da się zatrzymać" "wait_for is_collapsed 8"
+tap_island; tap $TILE_TIMER 81; tap 70 161; tap_outside
+tap_island; tap_outside
 adb shell input keyevent KEYCODE_SLEEP
 check "alarm dzwoni przy zgaszonym ekranie" "wait_for 'adb shell dumpsys notification | grep -q \"NotificationRecord.*$PKG.*id=9002\"' 80"
 adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 4; shot koniec-czasu
 tap_island
 check "dotknięcie wyspy wyłącza alarm" "! adb shell dumpsys notification | grep -q 'NotificationRecord.*$PKG.*id=9002'"
+
+echo "== Blokada telefonu z wyspy"
+sleep 3; tap_island; tap $TILE_LOCK 81
+check "przycisk blokuje telefon" "wait_for is_asleep 10"
+adb shell input keyevent KEYCODE_WAKEUP; sleep 2; adb shell wm dismiss-keyguard; shot odblokowanie
+sleep 4; shot po-odblokowaniu
 
 echo "== Awarie"
 adb logcat -d > "$OUT/logcat.txt"

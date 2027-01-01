@@ -26,7 +26,10 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.DeliveryDining
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.JoinRight
+import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Notifications
@@ -94,9 +97,22 @@ fun HomeScreen(options: IslandOptions, layer: OverlayLayer?, setup: SetupStatus,
         SectionTitle("Co pokazuje wyspa")
         ModuleSwitches(options, setup, onSetupChanged)
 
+        SectionTitle("Ulubione aplikacje")
+        FavoritesGroup()
+
         SectionTitle("Zachowanie")
         SettingsGroup(
             listOf(
+                {
+                    SwitchRow("Przytrzymaj, aby rozwinąć", options.holdToExpand, { on ->
+                        IslandRepository.updateOptions { it.copy(holdToExpand = on) }
+                    }, "Jak w iPhonie: dotknięcie otwiera aplikację")
+                },
+                {
+                    SwitchRow("Druga wyspa", options.secondIsland, { on ->
+                        IslandRepository.updateOptions { it.copy(secondIsland = on) }
+                    }, "Kółko obok, gdy trwają dwie rzeczy naraz")
+                },
                 {
                     SwitchRow("Ukryj w poziomie", options.hideInLandscape, { on ->
                         IslandRepository.updateOptions { it.copy(hideInLandscape = on) }
@@ -215,13 +231,16 @@ private fun TryRow() {
         Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
+        TryChip("Dwie naraz", Icons.Rounded.JoinRight) { IslandRepository.showSample(Samples.two()) }
         TryChip("Muzyka", Icons.Rounded.MusicNote) { IslandRepository.showSample(Samples.media()) }
         TryChip("Powiadomienie", Icons.Rounded.Notifications) { IslandRepository.showSample(Samples.notification()) }
         TryChip("Połączenie", Icons.Rounded.Call) { IslandRepository.showSample(Samples.call()) }
+        TryChip("Na żywo", Icons.Rounded.DeliveryDining) { IslandRepository.showSample(Samples.live()) }
         TryChip("Nawigacja", Icons.Rounded.Navigation) { IslandRepository.showSample(Samples.navigation()) }
         TryChip("Ładowanie", Icons.Rounded.BatteryChargingFull) {
             IslandRepository.showPopupSample(IslandPopup.CHARGING)
         }
+        TryChip("Odblokowanie", Icons.Rounded.LockOpen) { IslandRepository.showPopupSample(IslandPopup.UNLOCKED) }
         TryChip("Słuchawki", Icons.Rounded.Headphones) { IslandRepository.showPopupSample(IslandPopup.HEADPHONES) }
     }
 }
@@ -262,6 +281,21 @@ private fun ModuleSwitches(options: IslandOptions, setup: SetupStatus, onSetupCh
             }, "Kolejny manewr z Map Google")
         }
         add {
+            SwitchRow("Aktywności na żywo", options.liveActivities, { on ->
+                IslandRepository.updateOptions { it.copy(liveActivities = on) }
+            }, "Dostawy, przejazdy i odliczanie z innych aplikacji")
+        }
+        add {
+            SwitchRow("Pobieranie", options.downloads, { on ->
+                IslandRepository.updateOptions { it.copy(downloads = on) }
+            }, "Pierścień postępu pobierania i wysyłania plików")
+        }
+        add {
+            SwitchRow("Latarka", options.torch, { on ->
+                IslandRepository.updateOptions { it.copy(torch = on) }
+            }, "Gdy świeci, z regulacją jasności")
+        }
+        add {
             SwitchRow("Słuchawki", options.headphones, { on ->
                 IslandRepository.updateOptions { it.copy(headphones = on) }
             }, "Podłączenie i rozłączenie")
@@ -274,9 +308,24 @@ private fun ModuleSwitches(options: IslandOptions, setup: SetupStatus, onSetupCh
             }
         }
         add {
-            SwitchRow("Ładowanie", options.charging, { on ->
+            SwitchRow("Ładowanie i słaba bateria", options.charging, { on ->
                 IslandRepository.updateOptions { it.copy(charging = on) }
             })
+        }
+        add {
+            SwitchRow("Tryb dźwięku", options.soundModes, { on ->
+                IslandRepository.updateOptions { it.copy(soundModes = on) }
+            }, "Dzwonek, wibracje i Nie przeszkadzać")
+        }
+        add {
+            SwitchRow("Głośność", options.volume, { on ->
+                IslandRepository.updateOptions { it.copy(volume = on) }
+            }, "Pasek przy zmianie głośności multimediów")
+        }
+        add {
+            SwitchRow("Odblokowanie", options.unlock, { on ->
+                IslandRepository.updateOptions { it.copy(unlock = on) }
+            }, "Kłódka otwiera się po odblokowaniu telefonu")
         }
         add {
             SwitchRow("Bateria w spoczynku", options.batteryWhenIdle, { on ->
@@ -295,8 +344,8 @@ private fun AccessibilityDialog(onDismiss: () -> Unit, onOpen: () -> Unit) {
         text = {
             Text(
                 "Android pozwala rysować przy aparacie, nad paskiem stanu, tylko usługom ułatwień dostępu. " +
-                    "Pixel Island używa tej usługi wyłącznie do pokazania wyspy. Nie czyta ekranu i nie widzi, " +
-                    "co robisz w innych aplikacjach.\n\nNa następnym ekranie znajdź Pixel Island i włącz przełącznik.",
+                    "Ta sama usługa robi zrzut ekranu i blokuje telefon, ale tylko gdy dotkniesz tych przycisków " +
+                    "na wyspie. Nie czyta ekranu i nie widzi, co robisz w innych aplikacjach.\n\nNa następnym ekranie znajdź Pixel Island i włącz przełącznik.",
             )
         },
         confirmButton = { TextButton(onClick = onOpen) { Text("Otwórz ustawienia") } },

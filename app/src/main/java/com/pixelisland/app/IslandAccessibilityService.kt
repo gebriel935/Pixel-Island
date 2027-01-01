@@ -19,6 +19,7 @@ class IslandAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         isRunning = true
+        instance = this
         // Tryb zapasowy nie jest już potrzebny, a dwie wyspy naraz byłyby błędem.
         stopService(Intent(this, IslandOverlayService::class.java))
         host?.stop()
@@ -46,6 +47,7 @@ class IslandAccessibilityService : AccessibilityService() {
 
     private fun shutDown() {
         isRunning = false
+        if (instance === this) instance = null
         host?.stop()
         host = null
     }
@@ -53,5 +55,16 @@ class IslandAccessibilityService : AccessibilityService() {
     companion object {
         var isRunning: Boolean = false
             private set
+
+        private var instance: IslandAccessibilityService? = null
+
+        /** Zrzut ekranu i blokada telefonu, wyłącznie po dotknięciu przycisku na wyspie. */
+        fun takeScreenshot() {
+            instance?.performGlobalAction(GLOBAL_ACTION_TAKE_SCREENSHOT)
+        }
+
+        fun lockScreen() {
+            instance?.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN)
+        }
     }
 }

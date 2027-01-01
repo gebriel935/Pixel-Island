@@ -24,6 +24,7 @@ import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.pixelisland.app.data.IslandRepository
 import com.pixelisland.app.data.OverlayLayer
+import com.pixelisland.app.island.IslandBounds
 import com.pixelisland.app.island.IslandSurface
 import com.pixelisland.app.island.SystemIslandActions
 import com.pixelisland.app.logic.CameraHole
@@ -57,7 +58,7 @@ class IslandOverlayHost(
     private val windowManager = context.getSystemService(WindowManager::class.java)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val monitor = SystemEventsMonitor(context, ::onScreenChanged)
-    private val actions = SystemIslandActions(context)
+    private val actions = SystemIslandActions(context, hasSystemButtons = layer == OverlayLayer.ACCESSIBILITY)
     private val usesTouchRegion =
         layer == OverlayLayer.ACCESSIBILITY && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
@@ -69,6 +70,8 @@ class IslandOverlayHost(
     /** Rozmiar, do którego wyspa zmierza, i rozmiar, na jaki okno musi mieć miejsce teraz. */
     private var targetWidth = 0
     private var targetHeight = 0
+    private var secondSize = 0
+    private var secondGap = 0
     private var roomWidth = 0
     private var roomHeight = 0
     private var animating = false
@@ -89,6 +92,7 @@ class IslandOverlayHost(
         val enabled: Boolean,
         val hideInLandscape: Boolean,
         val appearance: IslandAppearance,
+        val replying: Boolean,
     )
 
     fun start() {
@@ -97,7 +101,7 @@ class IslandOverlayHost(
         IslandRepository.setActiveLayer(layer)
         scope.launch {
             IslandRepository.state
-                .map { WindowInputs(it.options.enabled, it.options.hideInLandscape, it.appearance) }
+                .map { WindowInputs(it.options.enabled, it.options.hideInLandscape, it.appearance, it.replying) }
                 .distinctUntilChanged()
                 .collect { refresh() }
         }
@@ -135,7 +139,9 @@ class IslandOverlayHost(
             setViewTreeViewModelStoreOwner(newOwner)
             setViewTreeSavedStateRegistryOwner(newOwner)
             setOnTouchListener { _, event ->
-                if (event.actionMasked == MotionEvent.ACTION_OUTSIDE) IslandRepository.collapse()
+                // Przy pisaniu dotknięcia obok to najczęściej klawiatura, więc nie zamykają panelu.
+                val outside = event.actionMasked == MotionEvent.ACTION_OUTSIDE
+                if (outside && !IslandRepository.state.value.replying) IslandRepository.collapse()
                 false
             }
             addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
@@ -149,7 +155,8 @@ class IslandOverlayHost(
                     // W przyciętym oknie wyspa leży w jego rogu, a położenie ma samo okno.
                     placement = if (usesTouchRegion) placement else IslandPlacement(),
                     actions = actions,
-                    onTargetSize = ::onTargetSize,
+                    freeform = usesTouchRegion,
+                    onTargetBounds = ::onTargetBounds,
                     onSettled = ::onSettled,
                 )
             }
@@ -182,6 +189,7 @@ class IslandOverlayHost(
         owner?.destroy()
         owner = null
         targetWidth = 0
+        secondSize = 0
         animating = false
         IslandRepository.collapse()
     }
@@ -196,11 +204,13 @@ class IslandOverlayHost(
         if (isOn) view?.post { applyTouchRegion() }
     }
 
-    private fun onTargetSize(widthPx: Int, heightPx: Int) {
-        targetWidth = widthPx
-        targetHeight = heightPx
-        roomWidth = max(roomWidth, widthPx)
-        roomHeight = max(roomHeight, heightPx)
+    private fun onTargetBounds(bounds: IslandBounds) {
+        targetWidth = bounds.widthPx
+        targetHeight = bounds.heightPx
+        secondSize = bounds.secondPx
+        secondGap = bounds.gapPx
+        roomWidth = max(roomWidth, targetWidth)
+        roomHeight = max(roomHeight, targetHeight)
         animating = true
         applyWindow()
         applyTouchRegion()
@@ -217,7 +227,8 @@ class IslandOverlayHost(
         val current = view ?: return
         val old = current.layoutParams as? WindowManager.LayoutParams ?: return
         val new = layoutParams()
-        if (old.width == new.width && old.height == new.height && old.x == new.x && old.y == new.y) return
+        val sameFrame = old.width == new.width && old.height == new.height && old.x == new.x && old.y == new.y
+        if (sameFrame && old.flags == new.flags) return
         windowManager.updateViewLayout(current, new)
     }
 
@@ -225,14 +236,21 @@ class IslandOverlayHost(
         if (!usesTouchRegion || Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
         val surface = view?.rootSurfaceControl ?: return
         val left = placement.screenWidthPx / 2 + placement.shiftFor(targetWidth) - targetWidth / 2
-        surface.setTouchableRegion(
-            Region(Rect(left, placement.topPx, left + targetWidth, placement.topPx + targetHeight)),
-        )
+        val region = Region(Rect(left, placement.topPx, left + targetWidth, placement.topPx + targetHeight))
+        if (secondSize > 0) {
+            val secondLeft = left + targetWidth + secondGap
+            region.union(Rect(secondLeft, placement.topPx, secondLeft + secondSize, placement.topPx + secondSize))
+        }
+        surface.setTouchableRegion(region)
     }
 
     private fun layoutParams(): WindowManager.LayoutParams {
         // Zapas na odbicie sprężyny, tylko na czas animacji.
-        val slack = if (animating) (SPRING_ROOM_DP * context.resources.displayMetrics.density).roundToInt() else 0
+        val density = context.resources.displayMetrics.density
+        val slack = if (animating) (SPRING_ROOM_DP * density).roundToInt() else 0
+        // Cień panelu i powiększenie pod palcem wychodzą poza wyspę. To miejsce przepuszcza dotyk.
+        val effects = (EFFECTS_ROOM_DP * density).roundToInt()
+        val flags = if (IslandRepository.state.value.replying) FLAGS and FLAG_NOT_FOCUSABLE.inv() else FLAGS
         val type = when (layer) {
             OverlayLayer.ACCESSIBILITY -> WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
             OverlayLayer.APPLICATION -> WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
@@ -240,9 +258,9 @@ class IslandOverlayHost(
         val params = if (usesTouchRegion) {
             WindowManager.LayoutParams(
                 WindowManager.LayoutParams.MATCH_PARENT,
-                placement.topPx + roomHeight + slack,
+                placement.topPx + roomHeight + max(slack, effects),
                 type,
-                FLAGS,
+                flags,
                 PixelFormat.TRANSLUCENT,
             ).apply { gravity = Gravity.TOP or Gravity.START }
         } else {
@@ -250,7 +268,7 @@ class IslandOverlayHost(
                 roomWidth + 2 * slack,
                 roomHeight + slack,
                 type,
-                FLAGS,
+                flags,
                 PixelFormat.TRANSLUCENT,
             ).apply {
                 gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
@@ -259,6 +277,7 @@ class IslandOverlayHost(
             }
         }
         params.title = "PixelIsland"
+        params.softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             params.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
             params.fitInsetsTypes = 0
@@ -303,11 +322,13 @@ class IslandOverlayHost(
 
     private companion object {
         const val TAG = "PixelIsland"
-        const val SPRING_ROOM_DP = 40f
+        const val SPRING_ROOM_DP = 56f
+        const val EFFECTS_ROOM_DP = 36f
+        const val FLAG_NOT_FOCUSABLE = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
         const val BELOW_STATUS_BAR_DP = 4f
 
         /**
-         * Okno nie przejmuje klawiatury ani przycisku Wstecz, sięga pod aparat
+         * Okno nie przejmuje klawiatury ani przycisku Wstecz (poza pisaniem odpowiedzi), sięga pod aparat
          * i dowiaduje się o dotknięciu obok, co zwija panel.
          */
         const val FLAGS = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or

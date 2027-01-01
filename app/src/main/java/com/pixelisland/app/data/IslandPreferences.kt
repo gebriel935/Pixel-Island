@@ -17,6 +17,7 @@ class IslandPreferences(context: Context) {
 
     init {
         migrateFromFirstVersion()
+        migrateFromSecondVersion()
     }
 
     fun loadAppearance(): IslandAppearance {
@@ -69,6 +70,14 @@ class IslandPreferences(context: Context) {
             hideInLandscape = prefs.getBoolean("hideInLandscape", d.hideInLandscape),
             hideContentWhenLocked = prefs.getBoolean("hideContentWhenLocked", d.hideContentWhenLocked),
             keepHistory = prefs.getBoolean("keepHistory", d.keepHistory),
+            liveActivities = prefs.getBoolean("liveActivities", d.liveActivities),
+            downloads = prefs.getBoolean("downloads", d.downloads),
+            torch = prefs.getBoolean("torch", d.torch),
+            soundModes = prefs.getBoolean("soundModes", d.soundModes),
+            volume = prefs.getBoolean("volume", d.volume),
+            unlock = prefs.getBoolean("unlock", d.unlock),
+            secondIsland = prefs.getBoolean("secondIsland", d.secondIsland),
+            holdToExpand = prefs.getBoolean("holdToExpand", d.holdToExpand),
         )
     }
 
@@ -88,6 +97,14 @@ class IslandPreferences(context: Context) {
             .putBoolean("hideInLandscape", value.hideInLandscape)
             .putBoolean("hideContentWhenLocked", value.hideContentWhenLocked)
             .putBoolean("keepHistory", value.keepHistory)
+            .putBoolean("liveActivities", value.liveActivities)
+            .putBoolean("downloads", value.downloads)
+            .putBoolean("torch", value.torch)
+            .putBoolean("soundModes", value.soundModes)
+            .putBoolean("volume", value.volume)
+            .putBoolean("unlock", value.unlock)
+            .putBoolean("secondIsland", value.secondIsland)
+            .putBoolean("holdToExpand", value.holdToExpand)
             .apply()
     }
 
@@ -130,6 +147,14 @@ class IslandPreferences(context: Context) {
             )
         }
         prefs.edit().putString(KEY_HISTORY, array.toString()).apply()
+    }
+
+    /** Kolejność ulubionych ma znaczenie, a zbiór w ustawieniach jej nie trzyma. */
+    fun loadFavorites(): List<String> =
+        prefs.getString(KEY_FAVORITES, null)?.split('\n')?.filter { it.isNotBlank() }.orEmpty()
+
+    fun saveFavorites(packages: List<String>) {
+        prefs.edit().putString(KEY_FAVORITES, packages.joinToString("\n")).apply()
     }
 
     fun loadSet(key: String): Set<String> = prefs.getStringSet(key, null)?.toSet().orEmpty()
@@ -175,9 +200,22 @@ class IslandPreferences(context: Context) {
         editor.putInt(KEY_VERSION, 2).apply()
     }
 
+    /** Wersja 0.3 ma nowe proporcje. Rozmiary, których użytkownik nie ruszał, przechodzą na nowe domyślne. */
+    private fun migrateFromSecondVersion() {
+        if (prefs.getInt(KEY_VERSION, 1) >= 3) return
+        val editor = prefs.edit()
+        mapOf(
+            "collapsedWidthDp" to 104, "collapsedHeightDp" to 34, "expandedWidthDp" to 372, "cornerRadiusDp" to 38,
+        ).forEach { (key, oldDefault) ->
+            if (prefs.getInt(key, oldDefault) == oldDefault) editor.remove(key)
+        }
+        editor.putInt(KEY_VERSION, 3).apply()
+    }
+
     companion object {
         const val KEY_MUTED = "mutedPackages"
         const val KEY_KNOWN_APPS = "knownPackages"
+        private const val KEY_FAVORITES = "favoriteApps"
         private const val KEY_HISTORY = "recent_notifications"
         private const val KEY_TIMER_END = "timerEndsAt"
         private const val KEY_TIMER_TOTAL = "timerTotalMs"

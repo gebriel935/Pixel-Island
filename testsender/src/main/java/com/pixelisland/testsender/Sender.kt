@@ -6,6 +6,7 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Person
+import android.app.RemoteInput
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -51,7 +52,14 @@ class SendReceiver : BroadcastReceiver() {
             "missed" -> manager.notify(3, missedCall(context))
             "progress" -> manager.notify(4, progress(context))
             "navigation" -> manager.notify(5, navigation(context))
+            "live" -> manager.notify(6, delivery(context))
+            "download" -> manager.notify(7, download(context))
             "music" -> startMusic(context)
+            "reply" -> {
+                val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(REPLY_KEY)
+                Log.i(TAG, "odpowiedz=[$text]")
+                manager.cancel(1)
+            }
             "clear" -> {
                 manager.cancelAll()
                 session?.release()
@@ -80,6 +88,36 @@ class SendReceiver : BroadcastReceiver() {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
+    /** Android dopisuje do tej intencji treść odpowiedzi, więc musi być modyfikowalna. */
+    private fun replyAction(context: Context): PendingIntent = PendingIntent.getBroadcast(
+        context,
+        77,
+        Intent(context, SendReceiver::class.java).putExtra("kind", "reply"),
+        PendingIntent.FLAG_MUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    /** Aktywność na żywo taka, jaką wysyłają aplikacje dowozowe na Androidzie 16. */
+    private fun delivery(context: Context): Notification = base(context, "live")
+        .setOngoing(true)
+        .setContentTitle("Kurier jest w drodze")
+        .setContentText("Pizza z ulicy Długiej")
+        .setProgress(100, 65, false)
+        .addExtras(
+            Bundle().apply {
+                putBoolean("android.requestPromotedOngoing", true)
+                putString("android.shortCriticalText", "8 min")
+            },
+        )
+        .build()
+
+    private fun download(context: Context): Notification = base(context, "download")
+        .setOngoing(true)
+        .setOnlyAlertOnce(true)
+        .setContentTitle("film.mp4")
+        .setContentText("40 z 100 MB")
+        .setProgress(100, 40, false)
+        .build()
+
     private fun message(context: Context): Notification {
         val sender = Person.Builder().setName("Ania").setIcon(Icon.createWithBitmap(art(200, "A"))).build()
         return base(context, "message")
@@ -88,8 +126,12 @@ class SendReceiver : BroadcastReceiver() {
                 Notification.MessagingStyle(Person.Builder().setName("Ja").build())
                     .addMessage("Hej, będę za 10 minut. Zamówisz mi kawę i coś słodkiego?", System.currentTimeMillis(), sender),
             )
+            .addAction(
+                Notification.Action.Builder(null, "Odpowiedz", replyAction(context))
+                    .addRemoteInput(RemoteInput.Builder(REPLY_KEY).setLabel("Odpowiedz").build())
+                    .build(),
+            )
             .addAction(Notification.Action.Builder(null, "Przeczytane", action(context, "read")).build())
-            .addAction(Notification.Action.Builder(null, "Wycisz", action(context, "mute")).build())
             .build()
     }
 
@@ -145,6 +187,9 @@ class SendReceiver : BroadcastReceiver() {
                 override fun onSkipToNext() {
                     Log.i(TAG, "action=next")
                 }
+                override fun onCustomAction(action: String, extras: Bundle?) {
+                    Log.i(TAG, "action=custom:$action")
+                }
             })
             isActive = true
         }
@@ -159,6 +204,7 @@ class SendReceiver : BroadcastReceiver() {
                     PlaybackState.ACTION_PLAY_PAUSE or PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
                         PlaybackState.ACTION_SEEK_TO or PlaybackState.ACTION_SKIP_TO_NEXT,
                 )
+                .addCustomAction("like", "Polub", android.R.drawable.btn_star)
                 .setState(state, position, 1f)
                 .build(),
         )
@@ -183,6 +229,7 @@ class SendReceiver : BroadcastReceiver() {
     private companion object {
         const val TAG = "TestSender"
         const val CHANNEL = "tests"
+        const val REPLY_KEY = "odpowiedz"
         var session: MediaSession? = null
     }
 }

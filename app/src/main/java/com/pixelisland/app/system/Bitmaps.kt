@@ -2,9 +2,11 @@ package com.pixelisland.app.system
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.content.res.Resources
 import android.graphics.Bitmap
 import android.graphics.drawable.Icon
 import android.util.LruCache
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.graphics.drawable.toBitmap
 import com.pixelisland.app.logic.pickAccent
 
@@ -27,8 +29,24 @@ class AppLookup(private val context: Context) {
         null
     }
 
+    /** Ikona przycisku z zasobów innej aplikacji, np. serduszko odtwarzacza. */
+    fun resourceIcon(packageName: String, resourceId: Int): Bitmap? {
+        val key = "$packageName/$resourceId"
+        icons.get(key)?.let { return it }
+        return try {
+            ResourcesCompat.getDrawable(context.packageManager.getResourcesForApplication(packageName), resourceId, null)
+                ?.toBitmap(ACTION_ICON_PX, ACTION_ICON_PX)
+                ?.also { icons.put(key, it) }
+        } catch (_: PackageManager.NameNotFoundException) {
+            null
+        } catch (_: Resources.NotFoundException) {
+            null
+        }
+    }
+
     private companion object {
-        const val ICON_PX = 112
+        const val ICON_PX = 144
+        const val ACTION_ICON_PX = 72
     }
 }
 

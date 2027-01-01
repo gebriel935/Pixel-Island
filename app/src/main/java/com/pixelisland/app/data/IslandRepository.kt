@@ -8,15 +8,21 @@ import com.pixelisland.app.model.CallStatus
 import com.pixelisland.app.model.HeadphonesInfo
 import com.pixelisland.app.model.IslandAppearance
 import com.pixelisland.app.model.IslandOptions
+import com.pixelisland.app.model.IslandPanel
 import com.pixelisland.app.model.IslandPopup
 import com.pixelisland.app.model.IslandState
+import com.pixelisland.app.model.LiveInfo
 import com.pixelisland.app.model.MediaInfo
 import com.pixelisland.app.model.NavigationInfo
 import com.pixelisland.app.model.NotificationInfo
 import com.pixelisland.app.model.PowerSource
+import com.pixelisland.app.model.RingerMode
 import com.pixelisland.app.model.StopwatchInfo
 import com.pixelisland.app.model.TimerInfo
 import com.pixelisland.app.model.TimerPhase
+import com.pixelisland.app.model.TorchInfo
+import com.pixelisland.app.model.currentPanel
+import com.pixelisland.app.model.panels
 import com.pixelisland.app.system.TimerAlarm
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +44,13 @@ interface MediaControls {
     fun next()
     fun previous()
     fun seekTo(positionMs: Long)
+    fun custom(actionId: String)
+}
+
+/** Latarka; podpina ją monitor zdarzeń, gdy telefon ma lampę. */
+interface TorchControls {
+    fun setOn(on: Boolean)
+    fun setLevel(level: Int)
 }
 
 /**
@@ -46,7 +59,9 @@ interface MediaControls {
  */
 object IslandRepository {
 
+    const val MAX_FAVORITES = 5
     private const val HISTORY_LIMIT = 50
+    private val LOW_BATTERY_LEVELS = listOf(20, 10, 5)
     private const val SAMPLE_DURATION_MS = 9_000L
     private const val MISSED_TIMER_WINDOW_MS = 10 * 60_000L
 
@@ -75,7 +90,16 @@ object IslandRepository {
     /** Warstwa, w której wyspa teraz działa, albo `null`, gdy żadna usługa nie jest uruchomiona. */
     val activeLayer: StateFlow<OverlayLayer?> = _activeLayer.asStateFlow()
 
+    private val _favorites = MutableStateFlow<List<String>>(emptyList())
+
+    /** Aplikacje w szybkim panelu, w kolejności wybranej przez użytkownika. */
+    val favorites: StateFlow<List<String>> = _favorites.asStateFlow()
+
     var mediaControls: MediaControls? = null
+    var torchControls: TorchControls? = null
+
+    /** Wszystkie trwające aktywności; w stanie jest tylko najważniejsza z nich. */
+    private val liveByKey = LinkedHashMap<String, LiveInfo>()
 
     fun initialize(context: Context) {
         if (::preferences.isInitialized) return
@@ -88,6 +112,7 @@ object IslandRepository {
         _history.value = preferences.loadHistory()
         _mutedPackages.value = preferences.loadSet(IslandPreferences.KEY_MUTED)
         _knownPackages.value = preferences.loadSet(IslandPreferences.KEY_KNOWN_APPS)
+        _favorites.value = preferences.loadFavorites()
         restoreTimer()
     }
 
@@ -98,9 +123,31 @@ object IslandRepository {
         if (layer == null) collapse()
     }
 
-    fun expand() = _state.update { it.copy(expanded = true, popup = null) }
+    fun expand(panel: IslandPanel? = null) =
+        _state.update { it.copy(expanded = true, panel = panel, popup = null, replying = false) }
 
-    fun collapse() = _state.update { it.copy(expanded = false) }
+    fun collapse() = _state.update { it.copy(expanded = false, panel = null, replying = false) }
+
+    /** Przechodzi do sąsiedniego panelu; na końcach listy nic się nie dzieje. */
+    fun movePanel(step: Int) = _state.update {
+        val panels = it.panels()
+        val target = panels.getOrNull(panels.indexOf(it.currentPanel()) + step) ?: return@update it
+        it.copy(panel = target, replying = false)
+    }
+
+    fun startReply() = _state.update {
+        if (it.notification?.canReply != true) return@update it
+        it.copy(expanded = true, panel = IslandPanel.NOTIFICATION, popup = null, replying = true)
+    }
+
+    fun cancelReply() = _state.update { it.copy(replying = false) }
+
+    fun finishReply(sent: Boolean) {
+        if (!sent) return cancelReply()
+        collapse()
+        _state.update { it.copy(notification = null) }
+        showPopup(IslandPopup.REPLY_SENT, 1_800L)
+    }
 
     fun toggleExpanded() = if (_state.value.expanded) collapse() else expand()
 
@@ -142,11 +189,63 @@ object IslandRepository {
 
     /** @param announce czy podłączenie ładowarki ma wyskoczyć (nie przy pierwszym odczycie) */
     fun setBattery(level: Int, charging: Boolean, source: PowerSource, announce: Boolean) {
+        val before = _state.value.battery.level
         val startedCharging = charging && !_state.value.battery.isCharging
         _state.update { it.copy(battery = BatteryInfo(level, charging, source)) }
-        if (announce && startedCharging && _state.value.options.charging) {
-            showPopup(IslandPopup.CHARGING, 3_500L)
+        if (!announce || !_state.value.options.charging) return
+        if (startedCharging) showPopup(IslandPopup.CHARGING, 3_500L)
+        val crossedLow = LOW_BATTERY_LEVELS.any { before > it && level <= it }
+        if (!charging && crossedLow) showPopup(IslandPopup.LOW_BATTERY, 4_000L)
+    }
+
+    // --- Latarka, dźwięk, odblokowanie ---
+
+    fun setTorch(info: TorchInfo) = _state.update { it.copy(torch = info) }
+
+    fun setRinger(mode: RingerMode, announce: Boolean) {
+        val changed = _state.value.sound.ringer != mode
+        _state.update { it.copy(sound = it.sound.copy(ringer = mode)) }
+        if (announce && changed && _state.value.options.soundModes) showPopup(IslandPopup.SOUND_MODE, 2_200L)
+    }
+
+    fun setDoNotDisturb(on: Boolean, announce: Boolean) {
+        val changed = _state.value.sound.doNotDisturb != on
+        _state.update { it.copy(sound = it.sound.copy(doNotDisturb = on)) }
+        if (announce && changed && _state.value.options.soundModes) showPopup(IslandPopup.FOCUS, 2_200L)
+    }
+
+    fun setVolume(volume: Float, announce: Boolean) {
+        _state.update { it.copy(sound = it.sound.copy(volume = volume.coerceIn(0f, 1f))) }
+        if (announce && !_state.value.expanded && _state.value.options.volume) showPopup(IslandPopup.VOLUME, 1_600L)
+    }
+
+    /** Kłódka otwiera się tylko po prawdziwym odblokowaniu i nie zasłania ważniejszego komunikatu. */
+    fun onUnlocked() {
+        val wasLocked = _state.value.locked
+        setLocked(false)
+        if (wasLocked && _state.value.popup == null && _state.value.options.unlock) {
+            showPopup(IslandPopup.UNLOCKED, 1_500L)
         }
+    }
+
+    // --- Aktywności na żywo ---
+
+    fun setLive(info: LiveInfo) {
+        val options = _state.value.options
+        val wanted = if (info.isPromoted || info.progress == null) options.liveActivities else options.downloads
+        if (!wanted) return removeLive(info.key)
+        // Aktualizacja nie zmienia kolejności: liczy się, kiedy aktywność się zaczęła.
+        liveByKey[info.key] = info.copy(postedAt = liveByKey[info.key]?.postedAt ?: info.postedAt)
+        publishLive()
+    }
+
+    fun removeLive(key: String) {
+        if (liveByKey.remove(key) != null) publishLive()
+    }
+
+    private fun publishLive() {
+        val best = liveByKey.values.maxWithOrNull(compareBy({ it.isPromoted }, { it.postedAt }))
+        _state.update { it.copy(live = best) }
     }
 
     fun setHeadphones(info: HeadphonesInfo, announce: Boolean) {
@@ -179,15 +278,20 @@ object IslandRepository {
             }
         }
         if (!show) return
+        // W trakcie pisania nie podmieniamy rozmowy, bo odpowiedź trafiłaby do kogoś innego.
+        if (_state.value.replying && _state.value.notification?.key != info.key) return
         _state.update { it.copy(notification = info) }
         when {
             _state.value.expanded -> Unit
-            options.expandOnNotification -> expand()
+            options.expandOnNotification -> expand(IslandPanel.NOTIFICATION)
             else -> showPopup(IslandPopup.NOTIFICATION, 6_000L)
         }
     }
 
     fun onNotificationRemoved(key: String) {
+        removeLive(key)
+        // Nie zabieramy pola odpowiedzi w trakcie pisania, nawet gdy powiadomienie zniknie z listy.
+        if (_state.value.replying && _state.value.notification?.key == key) return
         _state.update {
             it.copy(
                 notification = it.notification?.takeUnless { shown -> shown.key == key },
@@ -224,6 +328,9 @@ object IslandRepository {
 
     fun setCall(info: CallInfo) {
         if (!_state.value.options.calls) return
+        // Dzwoniący telefon zamyka otwarty panel, żeby był od razu widoczny. Pisanej odpowiedzi nie przerywa.
+        val startsRinging = info.isIncoming && !(_state.value.call.isIncoming && _state.value.call.key == info.key)
+        if (startsRinging && !_state.value.replying) collapse()
         _state.update { current ->
             // Aktualizacje tej samej rozmowy nie mogą zerować licznika.
             val sameCall = current.call.key == info.key && current.call.isOngoing && info.isOngoing
@@ -313,7 +420,8 @@ object IslandRepository {
     private fun finishTimer() {
         if (_state.value.timer.phase != TimerPhase.RUNNING) return
         stopTicking()
-        _state.update { it.copy(timer = it.timer.copy(phase = TimerPhase.FINISHED), expanded = false) }
+        _state.update { it.copy(timer = it.timer.copy(phase = TimerPhase.FINISHED)) }
+        if (!_state.value.replying) collapse()
         alarm.ring()
     }
 
@@ -364,6 +472,11 @@ object IslandRepository {
 
     // --- Ustawienia ---
 
+    fun setFavorites(packages: List<String>) {
+        _favorites.value = packages.take(MAX_FAVORITES)
+        preferences.saveFavorites(_favorites.value)
+    }
+
     fun updateAppearance(change: (IslandAppearance) -> IslandAppearance) {
         _state.update { it.copy(appearance = change(it.appearance)) }
         preferences.saveAppearance(_state.value.appearance)
@@ -383,6 +496,9 @@ object IslandRepository {
         }
         val options = _state.value.options
         preferences.saveOptions(options)
+        if (!options.liveActivities) liveByKey.values.removeAll { it.isPromoted || it.progress == null }
+        if (!options.downloads) liveByKey.values.removeAll { !it.isPromoted && it.progress != null }
+        publishLive()
         if (!options.keepHistory && _history.value.isNotEmpty()) clearHistory()
     }
 
@@ -391,9 +507,12 @@ object IslandRepository {
     fun showSample(sample: IslandState) {
         sampleJob?.cancel()
         clearSamples()
+        sample.live?.let { liveByKey[it.key] = it }
+        publishLive()
         _state.update {
             it.copy(
                 expanded = false,
+                panel = null,
                 media = if (sample.media.isActive) sample.media else it.media,
                 call = if (sample.call.isActive) sample.call else it.call,
                 navigation = if (sample.navigation.isActive) sample.navigation else it.navigation,
@@ -413,6 +532,8 @@ object IslandRepository {
     }
 
     private fun clearSamples() {
+        liveByKey.values.removeAll { it.isSample }
+        publishLive()
         _state.update {
             it.copy(
                 media = if (it.media.isSample) MediaInfo() else it.media,

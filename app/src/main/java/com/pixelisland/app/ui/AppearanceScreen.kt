@@ -83,12 +83,14 @@ fun AppearanceScreen(appearance: IslandAppearance, camera: CameraHole?) {
         BounceRow(appearance.bounce) { bounce -> change { it.copy(bounce = bounce) } }
 
         SectionTitle("Rozmiar")
+        SizePresets(appearance, ::change)
+        Spacer(Modifier.height(12.dp))
         SettingsGroup(
             listOf(
-                { SliderRow("Szerokość", appearance.collapsedWidth, 80..180, "dp") { v -> change { it.copy(collapsedWidth = v) } } },
+                { SliderRow("Szerokość", appearance.collapsedWidth, 36..180, "dp") { v -> change { it.copy(collapsedWidth = v) } } },
                 { SliderRow("Wysokość", appearance.collapsedHeight, 28..48, "dp") { v -> change { it.copy(collapsedHeight = v) } } },
                 { SliderRow("Szerokość panelu", appearance.expandedWidth, 300..400, "dp") { v -> change { it.copy(expandedWidth = v) } } },
-                { SliderRow("Zaokrąglenie panelu", appearance.cornerRadius, 16..48, "dp") { v -> change { it.copy(cornerRadius = v) } } },
+                { SliderRow("Zaokrąglenie panelu", appearance.cornerRadius, 16..56, "dp") { v -> change { it.copy(cornerRadius = v) } } },
                 { SliderRow("Obramowanie", appearance.borderWidth.roundToInt(), 0..3, "dp") { v -> change { it.copy(borderWidth = v.toFloat()) } } },
             ),
         )
@@ -109,7 +111,12 @@ fun AppearanceScreen(appearance: IslandAppearance, camera: CameraHole?) {
 private fun PreviewStage(appearance: IslandAppearance) {
     var shown by rememberSaveable { mutableIntStateOf(0) }
     val state = remember(appearance, shown) {
-        val base = if (shown == 0) IslandState() else if (shown == 3) Samples.notification() else Samples.media()
+        val base = when (shown) {
+            0 -> IslandState()
+            1 -> Samples.two()
+            2 -> Samples.media()
+            else -> Samples.notification()
+        }
         base.copy(expanded = shown == 2, appearance = appearance)
     }
     val colors = MaterialTheme.colorScheme
@@ -140,7 +147,7 @@ private fun PreviewStage(appearance: IslandAppearance) {
                 }
             }
         }
-        ChoiceRow(listOf("Spoczynek", "Muzyka", "Panel", "Wiadomość"), shown, Modifier.padding(top = 12.dp)) { shown = it }
+        ChoiceRow(listOf("Spoczynek", "Dwie naraz", "Muzyka", "Wiadomość"), shown, Modifier.padding(top = 12.dp)) { shown = it }
     }
 }
 
@@ -163,6 +170,24 @@ private fun ChoiceRow(labels: List<String>, selected: Int, modifier: Modifier = 
 @Composable
 private fun BounceRow(bounce: Int, onSelect: (Int) -> Unit) {
     ChoiceRow(listOf("Spokojna", "Sprężysta", "Żywa"), bounce, onSelect = onSelect)
+}
+
+private class SizePreset(val label: String, val width: Int, val height: Int, val corner: Int)
+
+private val Presets = listOf(
+    SizePreset("Jak w iPhonie", 122, 36, 42),
+    SizePreset("Mała", 92, 32, 36),
+    SizePreset("Sam aparat", 36, 36, 42),
+)
+
+@Composable
+private fun SizePresets(appearance: IslandAppearance, change: ((IslandAppearance) -> IslandAppearance) -> Unit) {
+    // Własny rozmiar z suwaków nie pasuje do żadnego zestawu, więc nic nie jest wtedy zaznaczone.
+    val selected = Presets.indexOfFirst { it.width == appearance.collapsedWidth && it.height == appearance.collapsedHeight }
+    ChoiceRow(Presets.map { it.label }, selected) { index ->
+        val preset = Presets[index]
+        change { it.copy(collapsedWidth = preset.width, collapsedHeight = preset.height, cornerRadius = preset.corner) }
+    }
 }
 
 @Composable

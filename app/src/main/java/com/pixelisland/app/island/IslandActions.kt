@@ -3,35 +3,57 @@ package com.pixelisland.app.island
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
+import com.pixelisland.app.IslandAccessibilityService
 import com.pixelisland.app.MainActivity
 import com.pixelisland.app.MediaNotificationListener
 import com.pixelisland.app.data.IslandRepository
 import com.pixelisland.app.model.CallInfo
+import com.pixelisland.app.model.IslandActivity
+import com.pixelisland.app.model.IslandPanel
+import com.pixelisland.app.model.IslandState
+import com.pixelisland.app.model.LiveInfo
 import com.pixelisland.app.model.NavigationInfo
 import com.pixelisland.app.model.NotificationAction
 import com.pixelisland.app.model.NotificationInfo
 import com.pixelisland.app.system.openActivity
 import com.pixelisland.app.system.openApp
+import com.pixelisland.app.system.send
 import com.pixelisland.app.system.sendFromIsland
 
 /** Co się dzieje po dotknięciu wyspy. Podgląd w ustawieniach używa pustej wersji. */
 interface IslandActions {
-    fun toggleExpanded() {}
-    fun expand() {}
+    /** Zrzut ekranu i blokada wymagają usługi ułatwień dostępu, więc w trybie zapasowym ich nie ma. */
+    val hasSystemButtons: Boolean get() = true
+
+    fun expand(panel: IslandPanel? = null) {}
     fun collapse() {}
+    fun movePanel(step: Int) {}
     fun dismissPopup() {}
     fun openSettings() {}
+    fun openActivity(activity: IslandActivity, state: IslandState) {}
     fun openNotification(notification: NotificationInfo) {}
     fun runAction(notification: NotificationInfo, action: NotificationAction) {}
+    fun startReply() {}
+    fun cancelReply() {}
+    fun sendReply(notification: NotificationInfo, text: String) {}
     fun answer(call: CallInfo) {}
     fun decline(call: CallInfo) {}
     fun openCall(call: CallInfo) {}
     fun openNavigation(navigation: NavigationInfo) {}
-    fun openPlayer(packageName: String) {}
+    fun openLive(live: LiveInfo) {}
+    fun runLiveAction(action: NotificationAction) {}
+    fun openApp(packageName: String) {}
     fun playPause() {}
     fun nextTrack() {}
     fun previousTrack() {}
     fun seekTo(positionMs: Long) {}
+    fun customMedia(actionId: String) {}
+    fun setTorch(on: Boolean) {}
+    fun setTorchLevel(level: Int) {}
+    fun takeScreenshot() {}
+    fun lockScreen() {}
     fun startTimer(durationMs: Long) {}
     fun addMinute() {}
     fun toggleTimer() {}
@@ -43,18 +65,36 @@ interface IslandActions {
 
 object NoIslandActions : IslandActions
 
-class SystemIslandActions(private val context: Context) : IslandActions {
+class SystemIslandActions(
+    private val context: Context,
+    override val hasSystemButtons: Boolean,
+) : IslandActions {
 
     private val repository = IslandRepository
+    private val handler = Handler(Looper.getMainLooper())
 
-    override fun toggleExpanded() = repository.toggleExpanded()
-    override fun expand() = repository.expand()
+    override fun expand(panel: IslandPanel?) = repository.expand(panel)
     override fun collapse() = repository.collapse()
+    override fun movePanel(step: Int) = repository.movePanel(step)
     override fun dismissPopup() = repository.dismissPopup()
 
-    override fun openSettings() {
+    override fun openSettings() = openScreen(null)
+
+    private fun openScreen(tab: String?) {
         repository.collapse()
-        context.openActivity(Intent(context, MainActivity::class.java))
+        context.openActivity(Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_TAB, tab))
+    }
+
+    override fun openActivity(activity: IslandActivity, state: IslandState) {
+        when (activity) {
+            IslandActivity.CALL -> openCall(state.call)
+            IslandActivity.NAVIGATION -> openNavigation(state.navigation)
+            IslandActivity.LIVE -> state.live?.let(::openLive)
+            IslandActivity.MEDIA -> openApp(state.media.packageName)
+            IslandActivity.TIMER, IslandActivity.STOPWATCH -> openScreen(MainActivity.TAB_CLOCK)
+            // Latarka nie ma własnej aplikacji, więc pokazujemy jej panel.
+            IslandActivity.TORCH -> expand(IslandPanel.TORCH)
+        }
     }
 
     override fun openNotification(notification: NotificationInfo) {
@@ -77,6 +117,15 @@ class SystemIslandActions(private val context: Context) : IslandActions {
         repository.collapse()
     }
 
+    override fun startReply() = repository.startReply()
+    override fun cancelReply() = repository.cancelReply()
+
+    override fun sendReply(notification: NotificationInfo, text: String) {
+        val message = text.trim()
+        if (message.isEmpty()) return
+        repository.finishReply(sent = notification.isSample || notification.reply?.send(context, message) == true)
+    }
+
     override fun answer(call: CallInfo) {
         if (call.isSample) repository.answerSample() else call.answerIntent?.sendFromIsland(context)
     }
@@ -86,22 +135,26 @@ class SystemIslandActions(private val context: Context) : IslandActions {
         if (call.isSample) repository.clearCall() else call.declineIntent?.sendFromIsland(context)
     }
 
-    override fun openCall(call: CallInfo) = openAndCollapse(call.contentIntent)
+    override fun openCall(call: CallInfo) = openAndCollapse(call.contentIntent, null)
 
     override fun openNavigation(navigation: NavigationInfo) {
-        if (navigation.contentIntent == null && navigation.packageName.isNotBlank()) {
-            context.openApp(navigation.packageName)
-        }
-        openAndCollapse(navigation.contentIntent)
+        openAndCollapse(navigation.contentIntent, navigation.packageName)
         repository.dismissPopup()
     }
 
-    override fun openPlayer(packageName: String) {
+    override fun openLive(live: LiveInfo) = openAndCollapse(live.contentIntent, live.packageName)
+
+    override fun runLiveAction(action: NotificationAction) {
+        action.intent.sendFromIsland(context)
+    }
+
+    override fun openApp(packageName: String) {
         if (context.openApp(packageName)) repository.collapse()
     }
 
-    private fun openAndCollapse(intent: PendingIntent?) {
-        intent?.sendFromIsland(context)
+    private fun openAndCollapse(intent: PendingIntent?, fallbackPackage: String?) {
+        val opened = intent?.sendFromIsland(context) == true
+        if (!opened && !fallbackPackage.isNullOrBlank()) context.openApp(fallbackPackage)
         repository.collapse()
     }
 
@@ -119,11 +172,48 @@ class SystemIslandActions(private val context: Context) : IslandActions {
 
     override fun seekTo(positionMs: Long) = repository.seekTo(positionMs)
 
-    override fun startTimer(durationMs: Long) = repository.startTimer(durationMs)
+    override fun customMedia(actionId: String) {
+        repository.mediaControls?.custom(actionId)
+    }
+
+    override fun setTorch(on: Boolean) {
+        repository.torchControls?.setOn(on)
+    }
+
+    override fun setTorchLevel(level: Int) {
+        repository.torchControls?.setLevel(level)
+    }
+
+    override fun takeScreenshot() {
+        // Najpierw wyspa się zwija, żeby panel nie zasłonił tego, co ma być na zrzucie.
+        repository.collapse()
+        handler.postDelayed(IslandAccessibilityService::takeScreenshot, COLLAPSE_TIME_MS)
+    }
+
+    override fun lockScreen() {
+        repository.collapse()
+        IslandAccessibilityService.lockScreen()
+    }
+
+    override fun startTimer(durationMs: Long) {
+        repository.startTimer(durationMs)
+        repository.expand(IslandPanel.TIMER)
+    }
+
     override fun addMinute() = repository.addToTimer(60_000L)
     override fun toggleTimer() = repository.toggleTimer()
     override fun stopTimer() = repository.stopTimer()
-    override fun toggleStopwatch() = repository.toggleStopwatch()
+
+    override fun toggleStopwatch() {
+        val starting = !repository.state.value.stopwatch.isActive
+        repository.toggleStopwatch()
+        if (starting) repository.expand(IslandPanel.STOPWATCH)
+    }
+
     override fun recordLap() = repository.recordLap()
     override fun resetStopwatch() = repository.resetStopwatch()
+
+    private companion object {
+        const val COLLAPSE_TIME_MS = 650L
+    }
 }

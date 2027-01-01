@@ -16,9 +16,11 @@ import com.pixelisland.app.logic.NotificationFilter
 import com.pixelisland.app.logic.NotificationVerdict
 import com.pixelisland.app.model.CallInfo
 import com.pixelisland.app.model.CallStatus
+import com.pixelisland.app.model.LiveInfo
 import com.pixelisland.app.model.NavigationInfo
 import com.pixelisland.app.model.NotificationAction
 import com.pixelisland.app.model.NotificationInfo
+import com.pixelisland.app.model.ReplyTarget
 import com.pixelisland.app.system.AppLookup
 import com.pixelisland.app.system.MediaSessions
 import com.pixelisland.app.system.toSmallBitmap
@@ -65,9 +67,75 @@ class MediaNotificationListener : NotificationListenerService() {
         when {
             isCall(sbn, notification) -> IslandRepository.setCall(readCall(sbn, notification))
             isNavigation(sbn, notification) -> readNavigation(sbn, notification)?.let(IslandRepository::setNavigation)
-            else -> handleMessage(sbn, notification, ranking, restoring)
+            else -> {
+                val live = readLive(sbn, notification)
+                if (live != null) {
+                    IslandRepository.setLive(live)
+                } else {
+                    // Zakończone pobieranie zmienia się w zwykłe powiadomienie pod tym samym kluczem.
+                    IslandRepository.removeLive(sbn.key)
+                    handleMessage(sbn, notification, ranking, restoring)
+                }
+            }
         }
     }
+
+    // --- Aktywności na żywo ---
+
+    /**
+     * Aktywność na żywo to trwające powiadomienie, które aplikacja sama tak oznaczyła (Android 16+),
+     * albo takie, które pokazuje postęp lub zegar. Odtwarzacze mają własną obsługę.
+     */
+    private fun readLive(sbn: StatusBarNotification, notification: Notification): LiveInfo? {
+        val extras = notification.extras
+        val template = extras.text(Notification.EXTRA_TEMPLATE)
+        if (sbn.packageName == "android" || template.contains("MediaStyle") ||
+            notification.category == Notification.CATEGORY_TRANSPORT ||
+            notification.flags and Notification.FLAG_GROUP_SUMMARY != 0
+        ) {
+            return null
+        }
+        val promoted = notification.flags and FLAG_PROMOTED_ONGOING != 0 || template.contains("ProgressStyle")
+        val max = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0)
+        val hasProgress = max > 0 && !extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)
+        val progress = if (hasProgress) {
+            (extras.getInt(Notification.EXTRA_PROGRESS, 0).toFloat() / max).coerceIn(0f, 1f)
+        } else {
+            null
+        }
+        val hasClock = sbn.isOngoing && extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false)
+        if (!promoted && !hasProgress && !hasClock) return null
+        if (!promoted && !sbn.isOngoing && progress == 1f) return null
+
+        val appName = apps.label(sbn.packageName)
+        return LiveInfo(
+            key = sbn.key,
+            packageName = sbn.packageName,
+            appName = appName,
+            title = extras.text(Notification.EXTRA_TITLE).ifBlank { appName },
+            text = extras.text(Notification.EXTRA_TEXT).ifBlank { extras.text(Notification.EXTRA_SUB_TEXT) },
+            shortText = shortText(notification).take(8),
+            progress = progress,
+            clockBase = if (hasClock) notification.`when` else 0L,
+            clockCountsDown = extras.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN, false),
+            isPromoted = promoted,
+            icon = apps.icon(sbn.packageName),
+            contentIntent = notification.contentIntent,
+            actions = quickActions(notification),
+            postedAt = sbn.postTime,
+        )
+    }
+
+    /** Tekst na pasek stanu z Androida 16. Projekt kompiluje się z Androidem 15, stąd wywołanie po nazwie. */
+    private fun shortText(notification: Notification): String = try {
+        if (Build.VERSION.SDK_INT >= 36) {
+            Notification::class.java.getMethod("getShortCriticalText").invoke(notification) as? String
+        } else {
+            null
+        }
+    } catch (_: ReflectiveOperationException) {
+        null
+    }.orEmpty().trim()
 
     // --- Wiadomości ---
 
@@ -80,6 +148,8 @@ class MediaNotificationListener : NotificationListenerService() {
         val extras = notification.extras
         val conversation = NotificationCompat.MessagingStyle.extractMessagingStyleFromNotification(notification)
         val lastMessage = conversation?.messages?.lastOrNull()
+        // Wiadomość bez nadawcy to nasza własna odpowiedź, więc nie ma o czym powiadamiać.
+        if (conversation != null && lastMessage != null && lastMessage.person == null) return
         val sender = lastMessage?.person?.name?.toString()
         val group = conversation?.conversationTitle?.toString()
 
@@ -128,6 +198,8 @@ class MediaNotificationListener : NotificationListenerService() {
                 appIcon = apps.icon(sbn.packageName),
                 contentIntent = notification.contentIntent,
                 actions = quickActions(notification),
+                reply = replyTarget(notification),
+                smartReplies = if (ranked) ranking.smartReplies.map { it.toString() }.take(3) else emptyList(),
                 autoCancel = notification.flags and Notification.FLAG_AUTO_CANCEL != 0,
             ),
             show = verdict == NotificationVerdict.SHOW,
@@ -140,6 +212,16 @@ class MediaNotificationListener : NotificationListenerService() {
             .filter { it.remoteInputs.isNullOrEmpty() && it.actionIntent != null && !it.title.isNullOrBlank() }
             .take(2)
             .map { NotificationAction(it.title.toString(), it.actionIntent) }
+
+    private fun replyTarget(notification: Notification): ReplyTarget? =
+        notification.actions.orEmpty().firstNotNullOfOrNull { action ->
+            val inputs = action.remoteInputs.orEmpty().toList()
+            if (action.actionIntent != null && inputs.any { it.allowFreeFormInput }) {
+                ReplyTarget(action.actionIntent, inputs)
+            } else {
+                null
+            }
+        }
 
     // --- Rozmowy ---
 
@@ -210,6 +292,9 @@ class MediaNotificationListener : NotificationListenerService() {
         /** Działająca usługa; pozwala schować powiadomienie po otwarciu go z wyspy. */
         var instance: MediaNotificationListener? = null
             private set
+
+        // Android 16: Notification.FLAG_PROMOTED_ONGOING.
+        private const val FLAG_PROMOTED_ONGOING = 0x00040000
 
         private const val GOOGLE_MAPS = "com.google.android.apps.maps"
         private const val MAX_TEXT = 400

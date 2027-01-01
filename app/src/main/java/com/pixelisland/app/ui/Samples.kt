@@ -5,6 +5,7 @@ import com.pixelisland.app.model.CallInfo
 import com.pixelisland.app.model.CallStatus
 import com.pixelisland.app.model.IslandPopup
 import com.pixelisland.app.model.IslandState
+import com.pixelisland.app.model.LiveInfo
 import com.pixelisland.app.model.MediaInfo
 import com.pixelisland.app.model.NavigationInfo
 import com.pixelisland.app.model.NotificationInfo
@@ -35,6 +36,23 @@ object Samples {
             isSample = true,
         ),
     )
+
+    fun live() = IslandState(
+        live = LiveInfo(
+            key = "sample",
+            appName = "Jedzenie",
+            title = "Kurier jest w drodze",
+            text = "Pizza z ulicy Długiej",
+            shortText = "8 min",
+            progress = 0.65f,
+            isPromoted = true,
+            postedAt = System.currentTimeMillis(),
+            isSample = true,
+        ),
+    )
+
+    /** Dwie rzeczy naraz: jedna na wyspie, druga w kółku obok. */
+    fun two() = live().copy(media = media().media)
 
     fun call() = IslandState(
         call = CallInfo(
