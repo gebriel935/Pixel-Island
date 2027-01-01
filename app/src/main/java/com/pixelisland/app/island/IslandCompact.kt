@@ -201,7 +201,7 @@ private fun TimerRing(state: IslandState, size: Dp) {
 @Composable
 internal fun LevelBar(level: Float, color: Color, width: Dp, modifier: Modifier = Modifier, thickness: Dp = 6.dp) {
     Box(modifier.width(width).height(thickness).clip(CircleShape).background(color.copy(alpha = 0.28f))) {
-        Box(Modifier.fillMaxHeight().fillMaxWidth(level.coerceIn(0f, 1f)).background(color))
+        Box(Modifier.fillMaxHeight().fillMaxWidth(level.coerceIn(0f, 1f)).clip(CircleShape).background(color))
     }
 }
 

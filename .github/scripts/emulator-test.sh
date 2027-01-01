@@ -20,6 +20,8 @@ shot() { STEP=$((STEP + 1)); adb exec-out screencap -p > "$OUT/$(printf %02d $ST
 px() { echo $(($1 * DENSITY / 160)); }
 tap() { adb shell input tap "$(px "$1")" "$(px "$2")"; sleep 3; }
 tap_island() { adb shell input tap $((W / 2)) "$(px 24)"; sleep 3; }
+# Szybki panel jest zawsze ostatni, więc kilka przesunięć w lewo zawsze do niego prowadzi.
+open_quick() { tap_island; for _ in 1 2; do adb shell input swipe "$(px 330)" "$(px 50)" "$(px 120)" "$(px 50)" 200; sleep 2; done; }
 tap_outside() { adb shell input tap $((W / 2)) $((H * 3 / 4)); sleep 3; }
 send() { adb shell am broadcast -f 32 -n $TEST/.SendReceiver --es kind "$1" >/dev/null; }
 sent() { adb logcat -d -s TestSender | grep -q "$1"; }
@@ -43,7 +45,11 @@ is_wide() { [ "$(touch_width)" -gt "$(px 260)" ]; }
 adb wait-for-device
 adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
+wait_for '[ "$(adb shell getprop sys.boot_completed | tr -d "\r")" = 1 ]' 120
+wait_for 'adb shell dumpsys window | grep mCurrentFocus | grep -qi launcher' 90
+sleep 10
 adb shell cmd overlay enable-exclusive --category com.android.internal.display.cutout.emulation.hole
+sleep 6
 SIZE=$(adb shell wm size | grep -oE '[0-9]+x[0-9]+' | tail -1); W=${SIZE%x*}; H=${SIZE#*x}
 DENSITY=$(adb shell wm density | grep -oE '[0-9]+' | tail -1)
 echo "ekran ${W}x${H}, gęstość $DENSITY, Android $(adb shell getprop ro.build.version.release)"
@@ -54,8 +60,16 @@ adb install -r "$APK"
 adb shell pm grant $TEST android.permission.POST_NOTIFICATIONS
 adb shell pm grant $PKG android.permission.POST_NOTIFICATIONS
 adb shell cmd notification allow_listener $PKG/$PKG.MediaNotificationListener
-adb shell settings put secure enabled_accessibility_services $PKG/$PKG.IslandAccessibilityService
-adb shell settings put secure accessibility_enabled 1
+# Świeżo uruchomiony system potrafi wyczyścić to ustawienie, zanim zauważy nową aplikację.
+for attempt in 1 2 3 4; do
+  adb shell settings put secure enabled_accessibility_services $PKG/$PKG.IslandAccessibilityService
+  adb shell settings put secure accessibility_enabled 1
+  wait_for island_exists 15 && break
+  echo "-- próba $attempt: wyspy nie ma"
+  adb shell settings get secure enabled_accessibility_services
+  adb shell dumpsys accessibility | grep -iE "enabled services|bound services|binding services|crashed services" | cut -c1-300
+  adb logcat -d | grep -iE "PixelIsland|IslandAccess|AccessibilityManagerService|AccessibilitySecurity" | tail -15 | cut -c1-260
+done
 adb shell settings put secure show_ime_with_hard_keyboard 1
 check "okno wyspy istnieje" "wait_for island_exists 30"
 # Emulator tuż po starcie jest bardzo wolny.
@@ -168,26 +182,49 @@ check "przesunięcie w bok nie zamyka wyspy" "is_wide"
 tap_outside
 send clear; sleep 2
 
+echo "== Nagranie animacji (6 razy wolniej)"
+adb shell settings put global animator_duration_scale 6
+send music; sleep 6
+adb shell screenrecord --bit-rate 12000000 --time-limit 22 /sdcard/anim.mp4 &
+RECORDER=$!
+sleep 2; send live; sleep 6
+adb shell input tap $((W / 2)) "$(px 24)"; sleep 6
+adb shell input tap $((W / 2)) $((H * 3 / 4))
+wait $RECORDER; sleep 2
+adb shell settings put global animator_duration_scale 1
+adb pull /sdcard/anim.mp4 "$OUT/anim.mp4" >/dev/null 2>&1
+command -v ffmpeg >/dev/null || sudo apt-get install -y -qq ffmpeg >/dev/null 2>&1
+ffmpeg -loglevel error -y -i "$OUT/anim.mp4" -vf "crop=iw:470:0:0,fps=5,scale=400:-1,tile=5x22" -frames:v 1 "$OUT/anim.jpg" || true
+send clear; sleep 2
+
 echo "== Dźwięk, bateria"
-adb shell cmd media_session volume --stream 3 --set 4 >/dev/null; sleep 3
-adb shell cmd media_session volume --stream 3 --set 11 >/dev/null; sleep 1
-check "zmiana głośności pojawia się na wyspie" "is_grown"
-sleep 3; adb shell cmd media_session volume --stream 3 --set 6 >/dev/null; shot glosnosc; sleep 2
-adb shell cmd notification set_dnd on; sleep 1
-check "Nie przeszkadzać pojawia się na wyspie" "is_grown"
-sleep 3; adb shell cmd notification set_dnd off; shot nie-przeszkadzac; sleep 3
-adb shell cmd audio set-ringer-mode VIBRATE >/dev/null 2>&1; shot wibracje; sleep 2
-adb shell cmd audio set-ringer-mode NORMAL >/dev/null 2>&1; sleep 3
+set_volume() { adb shell cmd media_session volume --stream 3 --set "$1" >/dev/null; }
+# Zrzut trwa dłużej niż sam komunikat, więc w tym czasie powtarzamy zdarzenie.
+during() { (for value in $2; do eval "$1 $value"; sleep 0.8; done) & sleep 1.5; shot "$3"; wait; sleep 3; }
+set_volume 4; sleep 3
+set_volume 11
+check "zmiana głośności pojawia się na wyspie" "wait_for is_grown 3"
+sleep 2
+during set_volume "5 9 6 12 7 10" glosnosc
+dnd() { adb shell cmd notification set_dnd "$1" >/dev/null; }
+dnd on
+check "Nie przeszkadzać pojawia się na wyspie" "wait_for is_grown 3"
+sleep 3; during dnd "off on off on" nie-przeszkadzac
+dnd off; sleep 3
+ringer() { adb shell cmd audio set-ringer-mode "$1" >/dev/null 2>&1; }
+during ringer "VIBRATE SILENT VIBRATE SILENT" wyciszenie
+ringer NORMAL; sleep 3
 adb shell dumpsys battery unplug; adb shell dumpsys battery set level 50; sleep 4
-adb shell dumpsys battery set level 18; sleep 1
-check "słaba bateria pojawia się na wyspie" "is_grown"
+adb shell dumpsys battery set level 18
+check "słaba bateria pojawia się na wyspie" "wait_for is_grown 4"
 shot slaba-bateria; sleep 4
-adb shell dumpsys battery set ac 1; shot ladowanie; sleep 4
+adb shell dumpsys battery set level 82; sleep 2
+adb shell dumpsys battery set ac 1; sleep 1; shot ladowanie; sleep 4
 adb shell dumpsys battery reset; sleep 5
 
 if [ "$TORCH" = 1 ]; then
   echo "== Latarka"
-  tap_island; tap 52 81; shot latarka-kafelek
+  open_quick; tap 52 81; shot latarka-kafelek
   tap_outside; shot latarka-zwinieta
   check "świecąca latarka zajmuje wyspę" "is_grown"
   tap_island; shot latarka-panel
@@ -198,7 +235,7 @@ fi
 echo "== Zrzut ekranu z wyspy"
 shots_count() { adb shell ls /sdcard/Pictures/Screenshots 2>/dev/null | wc -l; }
 BEFORE=$(shots_count)
-tap_island; tap $TILE_SHOT 81
+open_quick; tap $TILE_SHOT 81
 check "przycisk robi zrzut ekranu" "wait_for '[ \$(shots_count) -gt $BEFORE ]' 15"
 sleep 6
 
@@ -206,6 +243,13 @@ echo "== Ekrany aplikacji"
 adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 4; shot aplikacja
 adb shell input swipe $((W / 2)) $((H * 3 / 4)) $((W / 2)) $((H / 5)) 600; sleep 2; shot aplikacja-nizej
 adb shell input swipe $((W / 2)) $((H * 3 / 4)) $((W / 2)) $((H / 8)) 600; sleep 2; shot aplikacja-dol
+# Ulubione aplikacje: wiersz jest mniej więcej w połowie ekranu po przewinięciu na dół.
+adb shell input tap $((W / 2)) $((H * 486 / 1000)); sleep 4
+adb shell input tap $((W / 2)) $((H * 38 / 100)); sleep 1
+adb shell input tap $((W / 2)) $((H * 45 / 100)); sleep 1
+adb shell input tap $((W / 2)) $((H * 52 / 100)); sleep 1; shot ulubione
+adb shell input keyevent KEYCODE_BACK; sleep 2
+open_quick; shot szybki-panel-ulubione; tap_outside
 TAB_Y=$((H - $(px 60)))
 for tab in 3-powiadomienia 5-wyglad 7-czas; do
   adb shell input tap $((W * ${tab%%-*} / 8)) $TAB_Y; sleep 3; shot "${tab#*-}"
@@ -220,14 +264,14 @@ check "po powrocie wyspa wraca" "island_exists"
 
 echo "== Minutnik przy zgaszonym ekranie"
 adb shell input keyevent KEYCODE_HOME; sleep 2
-tap_island; tap $TILE_TIMER 81; shot minutnik-wybor
+open_quick; tap $TILE_TIMER 81; shot minutnik-wybor
 tap 70 161; shot minutnik
 tap_outside; shot minutnik-zwiniety
 tap_island
 tap 163 51; tap 163 51; shot minutnik-plus
 tap 107 51; tap_outside
 check "minutnik da się zatrzymać" "wait_for is_collapsed 8"
-tap_island; tap $TILE_TIMER 81; tap 70 161; tap_outside
+open_quick; tap $TILE_TIMER 81; tap 70 161; tap_outside
 tap_island; tap_outside
 adb shell input keyevent KEYCODE_SLEEP
 check "alarm dzwoni przy zgaszonym ekranie" "wait_for 'adb shell dumpsys notification | grep -q \"NotificationRecord.*$PKG.*id=9002\"' 80"
@@ -236,7 +280,7 @@ tap_island
 check "dotknięcie wyspy wyłącza alarm" "! adb shell dumpsys notification | grep -q 'NotificationRecord.*$PKG.*id=9002'"
 
 echo "== Blokada telefonu z wyspy"
-sleep 3; tap_island; tap $TILE_LOCK 81
+sleep 3; open_quick; tap $TILE_LOCK 81
 check "przycisk blokuje telefon" "wait_for is_asleep 10"
 adb shell input keyevent KEYCODE_WAKEUP; sleep 2; adb shell wm dismiss-keyguard; shot odblokowanie
 sleep 4; shot po-odblokowaniu
@@ -251,9 +295,11 @@ python3 -m pip install --quiet pillow >/dev/null 2>&1 || true
 python3 - "$OUT" <<'PY'
 import base64, io, pathlib, sys
 from PIL import Image
-for path in sorted(pathlib.Path(sys.argv[1]).glob("*.png")):
+folder = pathlib.Path(sys.argv[1])
+for path in sorted(folder.glob("*.png")) + sorted(folder.glob("anim.jpg")):
     image = Image.open(path).convert("RGB")
-    image.thumbnail((540, 1200))
+    if path.suffix == ".png":
+        image.thumbnail((540, 1200))
     buffer = io.BytesIO()
     image.save(buffer, "JPEG", quality=72)
     data = base64.b64encode(buffer.getvalue()).decode()

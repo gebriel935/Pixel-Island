@@ -32,6 +32,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -63,6 +64,7 @@ object IslandRepository {
     private const val HISTORY_LIMIT = 50
     private val LOW_BATTERY_LEVELS = listOf(20, 10, 5)
     private const val SAMPLE_DURATION_MS = 9_000L
+    private const val NOTIFICATION_LIFETIME_MS = 3 * 60_000L
     private const val MISSED_TIMER_WINDOW_MS = 10 * 60_000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -70,6 +72,7 @@ object IslandRepository {
     private lateinit var alarm: TimerAlarm
 
     private var popupJob: Job? = null
+    private var notificationJob: Job? = null
     private var timerJob: Job? = null
     private var sampleJob: Job? = null
 
@@ -216,7 +219,7 @@ object IslandRepository {
 
     fun setVolume(volume: Float, announce: Boolean) {
         _state.update { it.copy(sound = it.sound.copy(volume = volume.coerceIn(0f, 1f))) }
-        if (announce && !_state.value.expanded && _state.value.options.volume) showPopup(IslandPopup.VOLUME, 1_600L)
+        if (announce && !_state.value.expanded && _state.value.options.volume) showPopup(IslandPopup.VOLUME, 1_900L)
     }
 
     /** Kłódka otwiera się tylko po prawdziwym odblokowaniu i nie zasłania ważniejszego komunikatu. */
@@ -224,7 +227,7 @@ object IslandRepository {
         val wasLocked = _state.value.locked
         setLocked(false)
         if (wasLocked && _state.value.popup == null && _state.value.options.unlock) {
-            showPopup(IslandPopup.UNLOCKED, 1_500L)
+            showPopup(IslandPopup.UNLOCKED, 1_700L)
         }
     }
 
@@ -281,10 +284,21 @@ object IslandRepository {
         // W trakcie pisania nie podmieniamy rozmowy, bo odpowiedź trafiłaby do kogoś innego.
         if (_state.value.replying && _state.value.notification?.key != info.key) return
         _state.update { it.copy(notification = info) }
+        expireNotification(info)
         when {
             _state.value.expanded -> Unit
             options.expandOnNotification -> expand(IslandPanel.NOTIFICATION)
             else -> showPopup(IslandPopup.NOTIFICATION, 6_000L)
+        }
+    }
+
+    /** Po kilku minutach wiadomość zostaje już tylko w historii i nie zasłania szybkiego panelu. */
+    private fun expireNotification(info: NotificationInfo) {
+        notificationJob?.cancel()
+        notificationJob = scope.launch {
+            delay(NOTIFICATION_LIFETIME_MS)
+            state.first { !it.expanded }
+            if (_state.value.notification === info) clearNotification()
         }
     }
 

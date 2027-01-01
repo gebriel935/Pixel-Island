@@ -471,7 +471,7 @@ private fun TimerIsland(timer: TimerInfo, state: IslandState, actions: IslandAct
             style = IslandType.Digits.tabular(),
             color = IslandColors.Orange,
             maxLines = 1,
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier.padding(top = 3.dp, end = 4.dp),
         )
     }
 }
@@ -515,7 +515,7 @@ private fun StopwatchIsland(stopwatch: StopwatchInfo, state: IslandState, action
             style = IslandType.Digits.tabular(),
             color = IslandColors.Yellow,
             maxLines = 1,
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier.padding(top = 3.dp, end = 4.dp),
         )
     }
 }
