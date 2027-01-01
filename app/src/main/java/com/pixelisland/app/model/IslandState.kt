@@ -16,7 +16,10 @@ data class IslandState(
     /** Trwa pisanie odpowiedzi, więc okno wyspy przejmuje klawiaturę. */
     val replying: Boolean = false,
     val popup: IslandPopup? = null,
+    /** Widać ekran blokady. */
     val locked: Boolean = false,
+    /** Telefon czeka na PIN, palec albo twarz, więc prywatna treść może wymagać ukrycia. */
+    val secured: Boolean = false,
     val media: MediaInfo = MediaInfo(),
     val battery: BatteryInfo = BatteryInfo(),
     val timer: TimerInfo = TimerInfo(),
@@ -31,9 +34,12 @@ data class IslandState(
     val appearance: IslandAppearance = IslandAppearance(),
     val options: IslandOptions = IslandOptions(),
 ) {
-    /** Na ekranie blokady nie pokazujemy treści wiadomości, jeśli użytkownik tak ustawił. */
-    val hidesPrivateContent: Boolean
-        get() = locked && options.hideContentWhenLocked
+    /**
+     * Czy schować treść. Decydują ustawienia telefonu ([hiddenByPhone]), a opcja w aplikacji
+     * może ukryć więcej, ale nigdy nie pokaże tego, co telefon ukrywa.
+     */
+    fun hidesContent(hiddenByPhone: Boolean): Boolean =
+        secured && (hiddenByPhone || options.hideContentWhenLocked)
 }
 
 /** Krótkie komunikaty, które same znikają. */
@@ -172,6 +178,8 @@ data class LiveInfo(
     val contentIntent: PendingIntent? = null,
     val actions: List<NotificationAction> = emptyList(),
     val postedAt: Long = 0L,
+    /** Telefon ukrywa treść tego powiadomienia na ekranie blokady. */
+    val hiddenOnLock: Boolean = false,
     val isSample: Boolean = false,
 ) {
     val hasClock: Boolean get() = clockBase > 0L
@@ -224,6 +232,8 @@ data class NotificationInfo(
     /** Podpowiedzi odpowiedzi od systemu; puste, gdy telefon ich nie przygotował. */
     val smartReplies: List<String> = emptyList(),
     val autoCancel: Boolean = false,
+    /** Telefon ukrywa treść tego powiadomienia na ekranie blokady. */
+    val hiddenOnLock: Boolean = false,
     val isSample: Boolean = false,
 ) {
     val canReply: Boolean get() = reply != null || isSample
@@ -253,7 +263,7 @@ data class IslandOptions(
     val haptics: Boolean = true,
     val batteryWhenIdle: Boolean = false,
     val hideInLandscape: Boolean = true,
-    val hideContentWhenLocked: Boolean = true,
+    val hideContentWhenLocked: Boolean = false,
     val keepHistory: Boolean = true,
 )
 

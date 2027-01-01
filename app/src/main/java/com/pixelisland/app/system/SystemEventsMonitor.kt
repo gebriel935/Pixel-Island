@@ -2,7 +2,6 @@ package com.pixelisland.app.system
 
 import android.Manifest
 import android.annotation.SuppressLint
-import android.app.KeyguardManager
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
 import android.content.BroadcastReceiver
@@ -26,7 +25,6 @@ class SystemEventsMonitor(
     private val onScreenChanged: (isOn: Boolean) -> Unit,
 ) {
     private val audio = context.getSystemService(AudioManager::class.java)
-    private val keyguard = context.getSystemService(KeyguardManager::class.java)
     private val torch = TorchMonitor(context)
     private val sound = SoundMonitor(context)
     private var batteryKnown = false
@@ -37,10 +35,10 @@ class SystemEventsMonitor(
                 Intent.ACTION_BATTERY_CHANGED -> readBattery(intent)
                 Intent.ACTION_SCREEN_OFF -> onScreenChanged(false)
                 Intent.ACTION_SCREEN_ON -> {
-                    readLock()
+                    LockMonitor.refresh(context)
                     onScreenChanged(true)
                 }
-                Intent.ACTION_USER_PRESENT -> IslandRepository.onUnlocked()
+                Intent.ACTION_USER_PRESENT -> LockMonitor.refresh(context)
             }
         }
     }
@@ -57,7 +55,7 @@ class SystemEventsMonitor(
     }
 
     fun start() {
-        readLock()
+        LockMonitor.refresh(context)
         readHeadphones(announce = false)
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_BATTERY_CHANGED)
@@ -86,8 +84,6 @@ class SystemEventsMonitor(
         context.unregisterReceiver(headsetBatteryReceiver)
         audio.unregisterAudioDeviceCallback(audioCallback)
     }
-
-    private fun readLock() = IslandRepository.setLocked(keyguard.isKeyguardLocked)
 
     private fun readBattery(intent: Intent) {
         val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)

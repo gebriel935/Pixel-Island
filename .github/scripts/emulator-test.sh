@@ -292,6 +292,34 @@ check "przycisk blokuje telefon" "wait_for is_asleep 10"
 adb shell input keyevent KEYCODE_WAKEUP; sleep 2; adb shell wm dismiss-keyguard; shot odblokowanie
 sleep 4; shot po-odblokowaniu
 
+echo "== Treść powiadomień a blokada (z PIN-em)"
+adb shell input keyevent KEYCODE_HOME; adb shell locksettings set-pin 1234; sleep 2
+adb shell settings put secure lock_screen_lock_after_timeout 0
+lock_state() { adb logcat -d -s PixelIsland | grep "Blokada:" | tail -1; }
+is_secured() { lock_state | grep -q "chroniona=true"; }
+is_open() { lock_state | grep -q "ekran blokady=false"; }
+last_visibility() { adb logcat -d -s PixelIsland | grep "Powiadomienie: na blokadzie" | tail -1; }
+phone_hides() { adb shell settings put secure lock_screen_allow_private_notifications "$1"; sleep 2; }
+send clear; adb shell input keyevent KEYCODE_SLEEP; sleep 8; adb shell input keyevent KEYCODE_WAKEUP
+check "wyspa widzi, że telefon jest zablokowany" "wait_for is_secured 6"
+phone_hides 1; send message; sleep 3; shot blokada-jawna
+check "telefon pozwala, więc treść jest widoczna na blokadzie" "last_visibility | grep -q jawne"
+send clear; sleep 2; adb shell input keyevent KEYCODE_WAKEUP
+phone_hides 0; send message; sleep 3; shot blokada-ukryta
+check "telefon ukrywa, więc wyspa też ukrywa" "last_visibility | grep -q ukryte"
+send clear; adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 3
+adb shell input text 1234; adb shell input keyevent KEYCODE_ENTER
+check "po wpisaniu PIN-u wyspa wie, że telefon jest odblokowany" "wait_for is_open 6"
+sleep 4; send message; sleep 2; shot po-pinie-tresc
+# Kilka szybkich blokad i odblokowań: stan nie może się zaciąć.
+for _ in 1 2 3; do
+  adb shell input keyevent KEYCODE_SLEEP; sleep 1; adb shell input keyevent KEYCODE_WAKEUP
+  adb shell wm dismiss-keyguard; sleep 2; adb shell input text 1234; adb shell input keyevent KEYCODE_ENTER; sleep 2
+done
+check "stan blokady nie zacina się" "wait_for is_open 6"
+adb logcat -d -s PixelIsland | grep "Blokada:" | tail -12
+phone_hides 1; adb shell locksettings clear --old 1234; send clear; sleep 2
+
 echo "== Awarie"
 adb logcat -d > "$OUT/logcat.txt"
 grep -A14 "FATAL EXCEPTION" "$OUT/logcat.txt" | grep -A14 "Process: $PKG" | head -40

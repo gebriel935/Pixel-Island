@@ -18,6 +18,7 @@ class IslandPreferences(context: Context) {
     init {
         migrateFromFirstVersion()
         migrateFromSecondVersion()
+        followPhoneOnLockScreen()
     }
 
     fun loadAppearance(): IslandAppearance {
@@ -210,6 +211,12 @@ class IslandPreferences(context: Context) {
             if (prefs.getInt(key, oldDefault) == oldDefault) editor.remove(key)
         }
         editor.putInt(KEY_VERSION, 3).apply()
+    }
+
+    /** Ukrywanie na blokadzie było domyślnie włączone i nie patrzyło na ustawienia telefonu. Teraz decyduje telefon. */
+    private fun followPhoneOnLockScreen() {
+        if (prefs.getInt(KEY_VERSION, 1) >= 4) return
+        prefs.edit().remove("hideContentWhenLocked").putInt(KEY_VERSION, 4).apply()
     }
 
     companion object {

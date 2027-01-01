@@ -145,7 +145,7 @@ internal fun NotificationContent(
     maxLines: Int,
     topEnd: String = stringResource(R.string.now),
 ) {
-    val hidden = state.hidesPrivateContent
+    val hidden = state.hidesContent(notification.hiddenOnLock)
     PicturePanel(
         state, width,
         topStart = notification.appName,
@@ -195,7 +195,7 @@ internal fun NotificationIsland(
     Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         NotificationContent(notification, state, width, maxLines)
         val buttons = notification.actions.take(if (notification.canReply) 1 else 2)
-        if (!state.hidesPrivateContent && (notification.canReply || buttons.isNotEmpty())) {
+        if (!state.hidesContent(notification.hiddenOnLock) && (notification.canReply || buttons.isNotEmpty())) {
             Row(
                 Modifier.fillMaxWidth().padding(start = Side, end = Side, top = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -296,7 +296,7 @@ internal fun NavigationIsland(navigation: NavigationInfo, state: IslandState, wi
 @Composable
 private fun LiveIsland(live: LiveInfo, state: IslandState, width: Dp, actions: IslandActions) {
     val now by rememberNow(live.hasClock, 500L, System::currentTimeMillis)
-    val hidden = state.hidesPrivateContent
+    val hidden = state.hidesContent(live.hiddenOnLock)
     val progress = live.progress
     Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
         PicturePanel(

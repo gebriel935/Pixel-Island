@@ -154,8 +154,6 @@ object IslandRepository {
 
     fun toggleExpanded() = if (_state.value.expanded) collapse() else expand()
 
-    fun setLocked(locked: Boolean) = _state.update { it.copy(locked = locked) }
-
     fun dismissPopup() {
         popupJob?.cancel()
         _state.update { it.copy(popup = null) }
@@ -222,13 +220,18 @@ object IslandRepository {
         if (announce && !_state.value.expanded && _state.value.options.volume) showPopup(IslandPopup.VOLUME, 1_900L)
     }
 
-    /** Kłódka otwiera się tylko po prawdziwym odblokowaniu i nie zasłania ważniejszego komunikatu. */
-    fun onUnlocked() {
-        val wasLocked = _state.value.locked
-        setLocked(false)
-        if (wasLocked && _state.value.popup == null && _state.value.options.unlock) {
+    /**
+     * Kłódka otwiera się tylko po prawdziwym odblokowaniu i nie zasłania ważniejszego komunikatu.
+     * @return czy coś się zmieniło
+     */
+    fun setLock(locked: Boolean, secured: Boolean): Boolean {
+        val before = _state.value
+        if (before.locked == locked && before.secured == secured) return false
+        _state.update { it.copy(locked = locked, secured = secured) }
+        if (before.locked && !locked && before.popup == null && before.options.unlock) {
             showPopup(IslandPopup.UNLOCKED, 1_700L)
         }
+        return true
     }
 
     // --- Aktywności na żywo ---

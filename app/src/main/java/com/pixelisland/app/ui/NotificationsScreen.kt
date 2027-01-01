@@ -135,9 +135,9 @@ private fun NotificationSwitches(options: IslandOptions) {
                 })
             }
             add {
-                SwitchRow("Ukryj treść na blokadzie", options.hideContentWhenLocked, { on ->
+                SwitchRow("Zawsze ukrywaj treść na blokadzie", options.hideContentWhenLocked, { on ->
                     IslandRepository.updateOptions { it.copy(hideContentWhenLocked = on) }
-                })
+                }, "Gdy wyłączone, decydują ustawienia telefonu")
             }
             add {
                 SwitchRow("Zapisuj historię", options.keepHistory, { on ->

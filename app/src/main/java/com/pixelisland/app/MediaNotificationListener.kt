@@ -6,8 +6,10 @@ import android.content.ComponentName
 import android.os.Build
 import android.os.Bundle
 import android.os.Parcelable
+import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import com.pixelisland.app.data.IslandRepository
 import com.pixelisland.app.logic.CallLabels
@@ -22,6 +24,7 @@ import com.pixelisland.app.model.NotificationAction
 import com.pixelisland.app.model.NotificationInfo
 import com.pixelisland.app.model.ReplyTarget
 import com.pixelisland.app.system.AppLookup
+import com.pixelisland.app.system.LockMonitor
 import com.pixelisland.app.system.MediaSessions
 import com.pixelisland.app.system.toSmallBitmap
 
@@ -68,7 +71,8 @@ class MediaNotificationListener : NotificationListenerService() {
             isCall(sbn, notification) -> IslandRepository.setCall(readCall(sbn, notification))
             isNavigation(sbn, notification) -> readNavigation(sbn, notification)?.let(IslandRepository::setNavigation)
             else -> {
-                val live = readLive(sbn, notification)
+                LockMonitor.refresh(this)
+                val live = readLive(sbn, notification, ranking)
                 if (live != null) {
                     IslandRepository.setLive(live)
                 } else {
@@ -86,7 +90,7 @@ class MediaNotificationListener : NotificationListenerService() {
      * Aktywność na żywo to trwające powiadomienie, które aplikacja sama tak oznaczyła (Android 16+),
      * albo takie, które pokazuje postęp lub zegar. Odtwarzacze mają własną obsługę.
      */
-    private fun readLive(sbn: StatusBarNotification, notification: Notification): LiveInfo? {
+    private fun readLive(sbn: StatusBarNotification, notification: Notification, ranking: RankingMap?): LiveInfo? {
         val extras = notification.extras
         val template = extras.text(Notification.EXTRA_TEMPLATE)
         if (sbn.packageName == "android" || template.contains("MediaStyle") ||
@@ -123,6 +127,7 @@ class MediaNotificationListener : NotificationListenerService() {
             contentIntent = notification.contentIntent,
             actions = quickActions(notification),
             postedAt = sbn.postTime,
+            hiddenOnLock = hiddenOnLock(sbn.key, notification, ranking),
         )
     }
 
@@ -201,9 +206,27 @@ class MediaNotificationListener : NotificationListenerService() {
                 reply = replyTarget(notification),
                 smartReplies = if (ranked) ranking.smartReplies.map { it.toString() }.take(3) else emptyList(),
                 autoCancel = notification.flags and Notification.FLAG_AUTO_CANCEL != 0,
+                hiddenOnLock = hiddenOnLock(sbn.key, notification, rankingMap),
             ),
             show = verdict == NotificationVerdict.SHOW,
         )
+    }
+
+    /**
+     * Czy telefon ukrywa treść tego powiadomienia na ekranie blokady. System łączy w tej odpowiedzi
+     * ogólne ustawienie, ustawienia aplikacji i kanału. Gdy jej nie ma, bezpieczniej ukryć.
+     */
+    private fun hiddenOnLock(key: String, notification: Notification, rankingMap: RankingMap?): Boolean {
+        val ranking = Ranking()
+        if (rankingMap?.getRanking(key, ranking) != true) return true
+        val visibility = ranking.lockscreenVisibilityOverride
+        val hidden = visibility == Notification.VISIBILITY_PRIVATE || visibility == Notification.VISIBILITY_SECRET ||
+            notification.visibility == Notification.VISIBILITY_SECRET ||
+            // Przed Androidem 12 ranking nie uwzględnia ogólnego ustawienia telefonu.
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.S && notification.visibility != Notification.VISIBILITY_PUBLIC &&
+                Settings.Secure.getInt(contentResolver, "lock_screen_allow_private_notifications", 0) == 0)
+        Log.i("PixelIsland", "Powiadomienie: na blokadzie ${if (hidden) "ukryte" else "jawne"}")
+        return hidden
     }
 
     /** Przyciski, które da się wykonać jednym dotknięciem (bez pola do wpisywania odpowiedzi). */

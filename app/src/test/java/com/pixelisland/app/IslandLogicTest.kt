@@ -14,6 +14,7 @@ import com.pixelisland.app.model.CallInfo
 import com.pixelisland.app.model.CallStatus
 import com.pixelisland.app.model.IslandActivity
 import com.pixelisland.app.model.IslandMode
+import com.pixelisland.app.model.IslandOptions
 import com.pixelisland.app.model.IslandPanel
 import com.pixelisland.app.model.IslandPopup
 import com.pixelisland.app.model.IslandState
@@ -181,12 +182,6 @@ class IslandLogicTest {
         assertNull(neckBetween(radius = 18f, distance = 43f, tension = 0f))
     }
 
-    @Test
-    fun `tresc jest ukryta tylko na ekranie blokady`() {
-        assertTrue(IslandState(locked = true).hidesPrivateContent)
-        assertFalse(IslandState(locked = false).hidesPrivateContent)
-    }
-
     // --- Położenie ---
 
     @Test
@@ -207,6 +202,21 @@ class IslandLogicTest {
         assertEquals(-440, place.shiftFor(200))
         assertEquals(-40, place.shiftFor(1000))
         assertEquals(0, place.shiftFor(1200))
+    }
+
+    // --- Ekran blokady ---
+
+    @Test
+    fun `tresc znika tylko gdy telefon jest naprawde zablokowany`() {
+        val always = IslandOptions(hideContentWhenLocked = true)
+        // Odblokowany telefon pokazuje wszystko, nawet gdy ekran blokady jeszcze widać.
+        assertFalse(IslandState(options = always).hidesContent(hiddenByPhone = true))
+        assertFalse(IslandState(locked = true, options = always).hidesContent(hiddenByPhone = true))
+        // Zablokowany słucha telefonu, a opcja w aplikacji może tylko ukryć więcej.
+        val secured = IslandState(locked = true, secured = true)
+        assertFalse(secured.hidesContent(hiddenByPhone = false))
+        assertTrue(secured.hidesContent(hiddenByPhone = true))
+        assertTrue(secured.copy(options = always).hidesContent(hiddenByPhone = false))
     }
 
     // --- Druga wyspa ---
