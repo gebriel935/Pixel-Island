@@ -37,9 +37,9 @@ internal class IslandStore {
     inline fun update(change: (IslandState) -> IslandState) = state.update(change)
 
     fun expand(panel: IslandPanel?) =
-        update { it.copy(expanded = true, panel = panel, popup = null, replying = false) }
+        update { it.copy(expanded = true, panel = panel, popup = null, replying = false, snoozing = false) }
 
-    fun collapse() = update { it.copy(expanded = false, panel = null, replying = false) }
+    fun collapse() = update { it.copy(expanded = false, panel = null, replying = false, snoozing = false) }
 
     fun showPopup(popup: IslandPopup, durationMs: Long) {
         popupJob?.cancel()

@@ -400,7 +400,7 @@ private fun handleTap(state: IslandState, mode: IslandMode, actions: IslandActio
         is IslandMode.Notification -> state.notification?.let(actions::openNotification)
         IslandMode.Navigation -> actions.openNavigation(state.navigation)
         IslandMode.IncomingCall -> actions.openCall(state.call)
-        IslandMode.TimerFinished -> actions.stopTimer()
+        IslandMode.TimerFinished -> actions.stopTimer(state.timer.id)
         is IslandMode.Expanded -> if (!state.replying) actions.collapse()
         is IslandMode.Toast -> actions.expand()
         is IslandMode.Compact -> {

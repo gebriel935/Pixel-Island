@@ -5,6 +5,7 @@ import com.pixelisland.app.model.IslandPanel
 import com.pixelisland.app.model.IslandPopup
 import com.pixelisland.app.model.NavigationInfo
 import com.pixelisland.app.model.NotificationInfo
+import com.pixelisland.app.model.shownNotification
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,16 +35,18 @@ internal class NotificationsPart(private val store: IslandStore, private val liv
         if (!info.isSample) {
             rememberApp(info.packageName)
             if (options.keepHistory) {
-                // Bez obrazków i odnośników do starych rozmów: historia ma być lekka.
-                history.update { items ->
-                    (listOf(info) + items.filterNot { it.key == info.key }).take(HISTORY_LIMIT)
-                }
-                store.preferences.saveHistory(history.value)
+                // Każda wiadomość z rozmowy to osobny wpis, a cicha zmiana treści tylko poprawia poprzedni.
+                saveHistory(listOf(info) + history.value.filterNot { if (show) it.isSameAs(info) else it.key == info.key })
             }
         }
         if (!show) return
-        // W trakcie pisania nie podmieniamy rozmowy, bo odpowiedź trafiłaby do kogoś innego.
-        if (store.current.replying && store.current.notification?.key != info.key) return
+        if (!info.isSample) {
+            store.update { state ->
+                state.copy(inbox = (state.inbox.filterNot { it.key == info.key } + info).takeLast(INBOX_LIMIT))
+            }
+        }
+        // W trakcie pisania i odkładania nie podmieniamy rozmowy, bo wybór dotyczyłby kogoś innego.
+        if ((store.current.replying || store.current.snoozing) && store.current.notification?.key != info.key) return
         store.update { it.copy(notification = info) }
         expireLater(info)
         when {
@@ -53,24 +56,58 @@ internal class NotificationsPart(private val store: IslandStore, private val liv
         }
     }
 
-    /** Po kilku minutach wiadomość zostaje już tylko w historii i nie zasłania szybkiego panelu. */
+    /** Powiadomienie, które przyszło, gdy wyspa nie działała: trafia do historii, ale nie wyskakuje. */
+    fun remember(info: NotificationInfo) {
+        val options = store.current.options
+        if (!options.notifications) return
+        rememberApp(info.packageName)
+        if (!options.keepHistory || info.timestamp <= store.preferences.historyClearedAt) return
+        if (history.value.any { it.isSameAs(info) }) return
+        saveHistory((history.value + info).sortedByDescending { it.timestamp })
+    }
+
+    private fun saveHistory(items: List<NotificationInfo>) {
+        history.value = items.take(HISTORY_LIMIT)
+        store.preferences.saveHistory(history.value)
+    }
+
+    private fun NotificationInfo.isSameAs(other: NotificationInfo): Boolean =
+        key == other.key && title == other.title && text == other.text
+
+    /** Po kilku minutach wiadomość przestaje zasłaniać szybki panel. Nieotwarta czeka obok niego. */
     private fun expireLater(info: NotificationInfo) {
         expiryJob?.cancel()
         expiryJob = store.scope.launch {
             delay(LIFETIME_MS)
             store.state.first { !it.expanded }
-            if (store.current.notification === info) clear()
+            if (store.current.notification === info) hide()
         }
     }
+
+    /** Powiadomienie wybrane przesunięciem jest na wierzchu tylko do zamknięcia wyspy. */
+    fun onBrowsed() {
+        if (store.current.panel != IslandPanel.NOTIFICATION) return
+        expiryJob?.cancel()
+        expiryJob = store.scope.launch {
+            store.state.first { !it.expanded }
+            hide()
+        }
+    }
+
+    /** Zostawia tylko te, które nadal są w telefonie (część mogła zniknąć, gdy usługa nie działała). */
+    fun keepOnly(keys: Set<String>) =
+        store.update { state -> state.copy(inbox = state.inbox.filter { it.key in keys }) }
 
     /** Rozmowy, nawigacja i aktywności na żywo też pochodzą z powiadomień, więc znikają razem z nimi. */
     fun onRemoved(key: String) {
         live.remove(key)
+        store.update { state -> state.copy(inbox = state.inbox.filterNot { it.key == key }) }
         // Nie zabieramy pola odpowiedzi w trakcie pisania, nawet gdy powiadomienie zniknie z listy.
         if (store.current.replying && store.current.notification?.key == key) return
         store.update {
             it.copy(
                 notification = it.notification?.takeUnless { shown -> shown.key == key },
+                snoozing = it.snoozing && it.notification?.key != key,
                 call = if (it.call.key == key) CallInfo() else it.call,
                 navigation = if (it.navigation.key == key) NavigationInfo() else it.navigation,
             )
@@ -78,20 +115,29 @@ internal class NotificationsPart(private val store: IslandStore, private val liv
         if (store.current.popup == IslandPopup.NOTIFICATION && store.current.notification == null) store.dismissPopup()
     }
 
-    fun clear() {
-        store.update { it.copy(notification = null) }
+    /** Załatwione powiadomienie znika z wyspy całkiem. */
+    fun clear(key: String) {
+        store.update { state -> state.copy(inbox = state.inbox.filterNot { it.key == key }) }
+        if (store.current.notification?.key == key) hide()
+    }
+
+    private fun hide() {
+        store.update { it.copy(notification = null, snoozing = false) }
         if (store.current.popup == IslandPopup.NOTIFICATION) store.dismissPopup()
     }
 
     fun clearHistory() {
         history.value = emptyList()
         store.preferences.saveHistory(emptyList())
+        store.preferences.historyClearedAt = System.currentTimeMillis()
     }
 
     fun setMuted(packageName: String, muted: Boolean) {
         mutedPackages.update { if (muted) it + packageName else it - packageName }
         store.preferences.saveSet(IslandPreferences.KEY_MUTED, mutedPackages.value)
-        if (muted && store.current.notification?.packageName == packageName) clear()
+        if (!muted) return
+        store.update { state -> state.copy(inbox = state.inbox.filterNot { it.packageName == packageName }) }
+        if (store.current.notification?.packageName == packageName) hide()
     }
 
     private fun rememberApp(packageName: String) {
@@ -103,8 +149,12 @@ internal class NotificationsPart(private val store: IslandStore, private val liv
     // --- Odpisywanie ---
 
     fun startReply() = store.update {
-        if (it.notification?.canReply != true) return@update it
-        it.copy(expanded = true, panel = IslandPanel.NOTIFICATION, popup = null, replying = true)
+        val shown = it.shownNotification()
+        if (shown?.canReply != true) return@update it
+        it.copy(
+            notification = shown, expanded = true, panel = IslandPanel.NOTIFICATION, popup = null,
+            replying = true, snoozing = false,
+        )
     }
 
     fun cancelReply() = store.update { it.copy(replying = false) }
@@ -112,12 +162,33 @@ internal class NotificationsPart(private val store: IslandStore, private val liv
     fun finishReply(sent: Boolean) {
         if (!sent) return cancelReply()
         store.collapse()
-        store.update { it.copy(notification = null) }
+        store.current.notification?.let { clear(it.key) }
         store.showPopup(IslandPopup.REPLY_SENT, 1_800L)
+    }
+
+    // --- Odkładanie na później ---
+
+    fun startSnooze() = store.update {
+        val shown = it.shownNotification() ?: return@update it
+        it.copy(
+            notification = shown, expanded = true, panel = IslandPanel.NOTIFICATION, popup = null,
+            replying = false, snoozing = true,
+        )
+    }
+
+    fun cancelSnooze() = store.update { it.copy(snoozing = false) }
+
+    /** @param done czy telefon przyjął odłożenie; jeśli nie, powiadomienie zostaje na wyspie */
+    fun finishSnooze(key: String, done: Boolean) {
+        if (!done) return cancelSnooze()
+        store.collapse()
+        clear(key)
+        store.showPopup(IslandPopup.SNOOZED, 1_800L)
     }
 
     private companion object {
         const val HISTORY_LIMIT = 50
+        const val INBOX_LIMIT = 10
         const val LIFETIME_MS = 3 * 60_000L
     }
 }

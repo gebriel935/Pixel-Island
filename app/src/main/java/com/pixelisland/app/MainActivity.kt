@@ -119,7 +119,7 @@ private fun AppShell(requestedTab: String?, onTabOpened: () -> Unit) {
                 Tab.HOME -> HomeScreen(state.options, layer, setup, onSetupChanged = { setup = readSetup(context) })
                 Tab.NOTIFICATIONS -> NotificationsScreen(state.options)
                 Tab.APPEARANCE -> AppearanceScreen(state.appearance, remember { cameraOf(context) })
-                Tab.CLOCK -> ClockScreen(state.timer, state.stopwatch)
+                Tab.CLOCK -> ClockScreen(state.timers, state.stopwatch, state.options.calendar)
             }
         }
     }

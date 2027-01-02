@@ -12,6 +12,7 @@ import android.os.SystemClock
 import android.util.Log
 import com.pixelisland.app.data.IslandRepository
 import com.pixelisland.app.data.MediaControls
+import com.pixelisland.app.data.PlayingMedia
 import com.pixelisland.app.model.MediaAction
 import com.pixelisland.app.model.MediaInfo
 
@@ -140,6 +141,21 @@ class MediaSessions(
     override fun playPause() {
         val controller = current ?: return
         if (controller.isPlaying()) controller.transportControls.pause() else controller.transportControls.play()
+    }
+
+    override fun playing(): PlayingMedia? {
+        val controller = current?.takeIf { it.isPlaying() } ?: return null
+        return object : PlayingMedia {
+            // Przez odtwarzacz, a nie AudioManager: Android 17 pomija zmiany głośności z aplikacji w tle.
+            override var volume: Int
+                get() = controller.playbackInfo?.currentVolume ?: 0
+                set(value) = controller.setVolumeTo(value, 0)
+
+            override fun pause() {
+                Log.i("PixelIsland", "Muzyka do snu: zatrzymuję przy głośności $volume")
+                if (controller.isPlaying()) controller.transportControls.pause()
+            }
+        }
     }
 
     override fun next() {

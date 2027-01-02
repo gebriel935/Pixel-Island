@@ -14,10 +14,20 @@ Telefon docelowy: Google Pixel 9a. Minimalny system: Android 10.
 | Dotknięcie | otwiera panel, a na powiadomieniu otwiera rozmowę |
 | Dotknięcie obok albo przesunięcie w górę | zamyka panel |
 | Przesunięcie w bok | odrzuca powiadomienie, przy zwiniętej wyspie zmienia utwór, a w panelu przechodzi do kolejnej rzeczy |
+| Przesunięcie w bok na powiadomieniu w panelu | pokazuje starsze i nowsze nieotwarte powiadomienia (do 10) |
+| Zegar na powiadomieniu | odkłada je na 15 minut albo godzinę |
+| Księżyc w panelu muzyki | ścisza i zatrzymuje muzykę po 15, 30 lub 60 minutach |
 | Dotknięcie kółka obok | otwiera drugą aktywność |
 | Przytrzymanie | ustawienia, a na powiadomieniu cała treść |
 
 W ustawieniach można włączyć „Przytrzymaj, aby rozwinąć”: wtedy dotknięcie otwiera aplikację, jak w iPhonie.
+
+## Czas
+
+- **Minutniki:** do pięciu naraz, każdy może mieć nazwę. Na wyspie widać ten, który skończy się pierwszy.
+- **Przypomnienia:** kafelek minutnika → „Napisz przypomnienie”, treść i pora. O tej porze przychodzi zwykłe powiadomienie.
+- **Kalendarz:** po włączeniu w zakładce Czas wyspa odlicza na 15 minut przed wydarzeniem. Wymaga zgody na kalendarz;
+  aplikacja tylko go czyta.
 
 ## Pierwsze uruchomienie
 
@@ -73,7 +83,8 @@ Nowa funkcja to zwykle: pole w `IslandState`, miejsce w `IslandRank`, część w
 
 ## Znane ograniczenia
 
-- Wyskakujące okienko Androida może pojawić się pod wyspą; można je wyłączyć osobno dla każdej aplikacji.
+- Gdy rozmowa jest odłożona, Android ukrywa też nowe wiadomości w tej samej rozmowie. Wszystkie wracają razem po wybranym czasie.
+- Systemowe dymki ukrywa opcja „Ukryj systemowe dymki” (Android 13+, potrzebne jest dowolne sparowane urządzenie Bluetooth). Pierwszy dymek z każdej aplikacji może się jeszcze pokazać, a opcję trzeba wyłączyć przed odinstalowaniem, żeby dymki wróciły.
 - Przyciski wyciszenia i głośnika w rozmowie ma tylko systemowa aplikacja Telefon.
 - Bateria słuchawek pojawia się tylko, gdy słuchawki i system ją udostępniają.
 - Sprawdzone urządzenia: zob. [DEVICE_TESTING.md](DEVICE_TESTING.md).

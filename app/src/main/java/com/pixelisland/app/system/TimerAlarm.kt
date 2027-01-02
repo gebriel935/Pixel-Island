@@ -12,8 +12,7 @@ import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.os.Build
-import android.os.Handler
-import android.os.Looper
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.core.app.NotificationCompat
@@ -22,37 +21,56 @@ import com.pixelisland.app.MainActivity
 import com.pixelisland.app.R
 import com.pixelisland.app.data.IslandRepository
 
+/** Na co czeka alarm systemowy. Każdy rodzaj ma osobny, więc się nie zastępują. */
+enum class AlarmKind { TIMER, MUSIC_SLEEP, REMINDER }
+
 /**
- * Alarm minutnika. Dźwięk odtwarza system jako powiadomienie alarmowe, a nie aplikacja:
- * Android 17 po cichu wycisza dźwięk, który aplikacja sama odtwarza w tle.
+ * Budzenie telefonu o wybranej porze i dzwonek minutnika. Dźwięk odtwarza system jako powiadomienie alarmowe,
+ * a nie aplikacja: Android 17 po cichu wycisza dźwięk, który aplikacja sama odtwarza w tle.
  */
-class TimerAlarm(private val context: Context) {
+class TimerAlarm(private val context: Context, private val kind: AlarmKind) {
 
     private val alarmManager = context.getSystemService(AlarmManager::class.java)
-    private val handler = Handler(Looper.getMainLooper())
     private val vibrator = context.getSystemService(Vibrator::class.java)
-    private var listener: AlarmManager.OnAlarmListener? = null
 
-    /** Dokładny alarm budzi telefon co do sekundy. Bez zgody systemu zostaje zwykły, który może się spóźnić. */
-    fun schedule(deadlineElapsed: Long, onFire: () -> Unit) {
-        cancelSchedule()
-        val newListener = AlarmManager.OnAlarmListener { onFire() }
-        listener = newListener
-        val type = AlarmManager.ELAPSED_REALTIME_WAKEUP
+    private val wakeUp: PendingIntent
+        get() = PendingIntent.getBroadcast(
+            context,
+            0,
+            Intent(context, AlarmReceiver::class.java).setAction(kind.name),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+
+    /** Za pewien czas, licząc zegarem [android.os.SystemClock.elapsedRealtime]. */
+    fun schedule(deadlineElapsed: Long) = set(AlarmManager.ELAPSED_REALTIME_WAKEUP, deadlineElapsed)
+
+    /** O godzinie na zegarze telefonu. */
+    fun scheduleAt(wallClock: Long) = set(AlarmManager.RTC_WAKEUP, wallClock)
+
+    /**
+     * Dokładny alarm działa też w głębokim uśpieniu i po ubiciu procesu. Bez zgody systemu zostaje zwykły,
+     * który może się spóźnić.
+     */
+    private fun set(type: Int, at: Long) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S || alarmManager.canScheduleExactAlarms()) {
-            alarmManager.setExact(type, deadlineElapsed, ALARM_TAG, newListener, handler)
+            alarmManager.setExactAndAllowWhileIdle(type, at, wakeUp)
         } else {
-            alarmManager.set(type, deadlineElapsed, ALARM_TAG, newListener, handler)
+            alarmManager.setAndAllowWhileIdle(type, at, wakeUp)
         }
     }
 
-    fun cancelSchedule() {
-        listener?.let(alarmManager::cancel)
-        listener = null
+    fun cancelSchedule() = alarmManager.cancel(wakeUp)
+
+    /** Nie pozwala procesorowi zasnąć przez najwyżej [limitMs], także przy zgaszonym ekranie. */
+    fun stayAwake(limitMs: Long) {
+        context.getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, ALARM_TAG)
+            .acquire(limitMs)
     }
 
+    /** [label] to nazwa minutnika albo pusty tekst. */
     @SuppressLint("MissingPermission")
-    fun ring() {
+    fun ring(label: String) {
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) {
             // Bez zgody na powiadomienia nie ma dźwięku, ale telefon przynajmniej zawibruje.
@@ -74,7 +92,7 @@ class TimerAlarm(private val context: Context) {
         )
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_stat_island)
-            .setContentTitle(context.getString(R.string.timer_done_title))
+            .setContentTitle(label.ifEmpty { context.getString(R.string.timer_done_title) })
             .setContentText(context.getString(R.string.timer_done_text))
             .setCategory(NotificationCompat.CATEGORY_ALARM)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
@@ -124,6 +142,13 @@ class TimerAlarm(private val context: Context) {
 /** Przycisk „Wyłącz” i odrzucenie powiadomienia z alarmem. */
 class TimerActionReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        IslandRepository.stopTimer()
+        IslandRepository.dismissFinishedTimers()
+    }
+}
+
+/** Pora ustawiona w [TimerAlarm] nadeszła. */
+class AlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        AlarmKind.entries.firstOrNull { it.name == intent.action }?.let(IslandRepository::onAlarm)
     }
 }

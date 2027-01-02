@@ -17,7 +17,9 @@ import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Headphones
+import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -101,7 +103,10 @@ internal fun CompactIsland(activity: IslandActivity?, state: IslandState, accent
             end = { Label("${state.battery.level}%", color) },
         )
     } else {
-        Box(Modifier.fillMaxWidth().height(height))
+        // Mała kropka: czekają nieotwarte powiadomienia.
+        CameraRow(height, state.appearance.cameraGap.dp, horizontalPadding = 15.dp, start = {}, end = {
+            if (state.inbox.isNotEmpty()) Box(Modifier.size(7.dp).clip(CircleShape).background(IslandColors.Blue))
+        })
     }
 }
 
@@ -204,6 +209,18 @@ internal fun ToastIsland(popup: IslandPopup, state: IslandState) {
             end = { Label(stringResource(R.string.reply_sent)) },
         )
 
+        IslandPopup.SNOOZED -> ToastRow(
+            state,
+            start = { SmallIcon(Icons.Rounded.Snooze, IslandColors.Indigo) },
+            end = { Label(stringResource(R.string.snoozed)) },
+        )
+
+        IslandPopup.REMINDER_SET -> ToastRow(
+            state,
+            start = { SmallIcon(Icons.Rounded.NotificationsActive, IslandColors.Blue) },
+            end = { Label(stringResource(R.string.reminder_set)) },
+        )
+
         IslandPopup.NOTIFICATION, IslandPopup.NAVIGATION -> Unit
     }
 }
@@ -236,7 +253,7 @@ private fun ValueAndRing(level: Int, color: Color) {
 @Composable
 internal fun TimerFinishedIsland(state: IslandState) = ToastRow(
     state,
-    start = { IconAndLabel(Icons.Rounded.Timer, IslandColors.Orange, stringResource(R.string.timer_done_title)) },
+    start = { IconAndLabel(Icons.Rounded.Timer, IslandColors.Orange, state.timer.label.ifEmpty { stringResource(R.string.timer_done_title) }) },
     end = { Label(stringResource(R.string.timer_tap_to_stop), IslandColors.Orange) },
 )
 
@@ -253,7 +270,8 @@ internal fun compactWidth(activity: IslandActivity?, state: IslandState): Int {
 
 internal fun toastWidth(popup: IslandPopup, state: IslandState): Int = maxOf(state.appearance.collapsedWidth, 96) + when (popup) {
     IslandPopup.UNLOCKED -> 30
-    IslandPopup.FOCUS, IslandPopup.SOUND_MODE, IslandPopup.REPLY_SENT -> 104
+    IslandPopup.FOCUS, IslandPopup.SOUND_MODE, IslandPopup.REPLY_SENT, IslandPopup.SNOOZED,
+    IslandPopup.REMINDER_SET -> 104
     IslandPopup.VOLUME -> 108
     IslandPopup.LOW_BATTERY -> 112
     IslandPopup.CHARGING -> 136

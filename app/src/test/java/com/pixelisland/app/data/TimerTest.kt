@@ -1,5 +1,6 @@
 package com.pixelisland.app.data
 
+import android.content.Context
 import android.os.SystemClock
 import com.pixelisland.app.model.IslandPanel
 import com.pixelisland.app.model.StopwatchInfo
@@ -7,14 +8,13 @@ import com.pixelisland.app.model.TimerInfo
 import com.pixelisland.app.model.TimerPhase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class TimerTest : RepositoryTest() {
 
     private val remaining: Long get() = state.timer.remainingAt(SystemClock.elapsedRealtime())
-    private val saved: Pair<Long, Long>? get() = IslandPreferences(context).loadTimer()
+    private val saved: List<SavedTimer> get() = IslandPreferences(context).loadTimers()
 
     @Test
     fun `minutnik dzwoni dokladnie na koncu`() {
@@ -29,7 +29,7 @@ class TimerTest : RepositoryTest() {
         pass(1L)
         assertEquals(TimerPhase.FINISHED, state.timer.phase)
         assertTrue(alarmRings)
-        assertNull(saved)
+        assertEquals(emptyList<SavedTimer>(), saved)
     }
 
     @Test
@@ -102,7 +102,7 @@ class TimerTest : RepositoryTest() {
     fun `zatrzymany minutnik juz nie zadzwoni`() {
         repository.startTimer(60_000L)
         repository.stopTimer()
-        assertNull(saved)
+        assertEquals(emptyList<SavedTimer>(), saved)
         pass(120_000L)
         assertEquals(TimerInfo(), state.timer)
         assertFalse(alarmRings)
@@ -134,7 +134,7 @@ class TimerTest : RepositoryTest() {
 
     @Test
     fun `minutnik ktory skonczyl sie przed chwila dzwoni po restarcie`() {
-        IslandPreferences(context).saveTimer(System.currentTimeMillis() - 60_000L, 300_000L)
+        IslandPreferences(context).saveTimers(listOf(SavedTimer(300_000L, endsAt = System.currentTimeMillis() - 60_000L)))
         restartProcess()
         assertEquals(TimerPhase.FINISHED, state.timer.phase)
         assertTrue(alarmRings)
@@ -142,14 +142,99 @@ class TimerTest : RepositoryTest() {
 
     @Test
     fun `dawno zakonczony minutnik nie dzwoni po restarcie`() {
-        IslandPreferences(context).saveTimer(System.currentTimeMillis() - 11 * 60_000L, 300_000L)
+        IslandPreferences(context).saveTimers(listOf(SavedTimer(300_000L, endsAt = System.currentTimeMillis() - 11 * 60_000L)))
         restartProcess()
         assertEquals(TimerInfo(), state.timer)
         assertFalse(alarmRings)
-        assertNull(saved)
+        assertEquals(emptyList<SavedTimer>(), saved)
+    }
+
+    // --- Kilka naraz ---
+
+    @Test
+    fun `minutniki dzialaja obok siebie i kazdy dzwoni o swojej porze`() {
+        repository.startTimer(60_000L, "Herbata")
+        repository.startTimer(20_000L, " Jajka ")
+        assertEquals(listOf("Herbata", "Jajka"), state.timers.map { it.label })
+        assertEquals("najbliższy końca jest na wyspie", "Jajka", state.timer.label)
+
+        pass(20_000L)
+        assertEquals(TimerPhase.FINISHED, state.timer.phase)
+        assertTrue(alarmRings)
+        repository.stopTimer()
+        assertFalse(alarmRings)
+        assertEquals(listOf("Herbata"), state.timers.map { it.label })
+
+        pass(40_000L)
+        assertEquals(TimerPhase.FINISHED, state.timer.phase)
+        assertTrue(alarmRings)
+    }
+
+    @Test
+    fun `polecenia dotycza wybranego minutnika`() {
+        repository.startTimer(60_000L, "a")
+        repository.startTimer(90_000L, "b")
+        val (a, b) = state.timers.map { it.id }
+        repository.toggleTimer(b)
+        assertEquals(listOf(TimerPhase.RUNNING, TimerPhase.PAUSED), state.timers.map { it.phase })
+        repository.addToTimer(60_000L, a)
+        assertEquals(listOf(120_000L, 90_000L), state.timers.map { it.totalMs })
+        repository.stopTimer(a)
+        assertEquals(listOf("b"), state.timers.map { it.label })
+        pass(300_000L)
+        assertFalse(alarmRings)
+    }
+
+    @Test
+    fun `ponad limit nowy minutnik nie powstaje`() {
+        repeat(IslandRepository.MAX_TIMERS) { assertTrue(repository.startTimer(60_000L)) }
+        assertFalse(repository.startTimer(60_000L))
+        assertEquals(IslandRepository.MAX_TIMERS, state.timers.size)
+    }
+
+    @Test
+    fun `restart zachowuje nazwy i wstrzymane minutniki`() {
+        repository.startTimer(600_000L, "Ciasto")
+        repository.startTimer(60_000L, "Pranie")
+        repository.toggleTimer(state.timers[1].id)
+        restartProcess()
+        assertEquals(listOf("Ciasto", "Pranie"), state.timers.map { it.label })
+        assertEquals(listOf(TimerPhase.RUNNING, TimerPhase.PAUSED), state.timers.map { it.phase })
+        assertEquals(60_000L, state.timers[1].pausedRemainingMs)
+    }
+
+    @Test
+    fun `minutnik zapisany przez starsza wersje dziala dalej`() {
+        context.getSharedPreferences("pixel_island_prefs", Context.MODE_PRIVATE).edit()
+            .putLong("timerEndsAt", System.currentTimeMillis() + 120_000L).putLong("timerTotalMs", 300_000L).commit()
+        restartProcess()
+        assertEquals(1, state.timers.size)
+        assertEquals(300_000L, state.timer.totalMs)
+        assertTrue("zostało $remaining", remaining in 60_000L..120_000L)
+        repository.stopTimer()
+        restartProcess()
+        assertEquals(TimerInfo(), state.timer)
     }
 
     // --- Stoper ---
+
+    @Test
+    fun `stoper przezywa restart procesu`() {
+        repository.toggleStopwatch()
+        pass(5_000L)
+        repository.recordLap()
+        repository.toggleStopwatch()
+        restartProcess()
+        assertEquals(StopwatchInfo(accumulatedMs = 5_000L, laps = listOf(5_000L)), state.stopwatch.copy(startedElapsed = 0L))
+
+        repository.toggleStopwatch()
+        restartProcess()
+        assertTrue(state.stopwatch.isRunning)
+        assertTrue(state.stopwatch.elapsedAt(SystemClock.elapsedRealtime()) in 5_000L..65_000L)
+        repository.resetStopwatch()
+        restartProcess()
+        assertEquals(StopwatchInfo(), state.stopwatch)
+    }
 
     @Test
     fun `stoper nie liczy czasu w pauzie`() {

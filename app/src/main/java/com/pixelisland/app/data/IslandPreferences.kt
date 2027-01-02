@@ -5,11 +5,20 @@ import android.content.SharedPreferences
 import com.pixelisland.app.model.IslandAppearance
 import com.pixelisland.app.model.IslandOptions
 import com.pixelisland.app.model.NotificationInfo
+import com.pixelisland.app.model.ReminderInfo
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 
-/** Zapis ustawień, historii i minutnika. Klucze z wersji 0.1.x są zachowane, więc aktualizacja ich nie gubi. */
+/** Minutnik w pamięci telefonu: działający ma godzinę końca [endsAt], a wstrzymany [pausedRemainingMs]. */
+data class SavedTimer(
+    val totalMs: Long,
+    val endsAt: Long = 0L,
+    val pausedRemainingMs: Long = 0L,
+    val label: String = "",
+)
+
+/** Zapis ustawień, historii i minutników. Klucze z wersji 0.1.x są zachowane, więc aktualizacja ich nie gubi. */
 class IslandPreferences(context: Context) {
 
     private val prefs: SharedPreferences =
@@ -79,6 +88,8 @@ class IslandPreferences(context: Context) {
             unlock = prefs.getBoolean("unlock", d.unlock),
             secondIsland = prefs.getBoolean("secondIsland", d.secondIsland),
             holdToExpand = prefs.getBoolean("holdToExpand", d.holdToExpand),
+            hideSystemPopups = prefs.getBoolean("hideSystemPopups", d.hideSystemPopups),
+            calendar = prefs.getBoolean("calendar", d.calendar),
         )
     }
 
@@ -106,6 +117,8 @@ class IslandPreferences(context: Context) {
             .putBoolean("unlock", value.unlock)
             .putBoolean("secondIsland", value.secondIsland)
             .putBoolean("holdToExpand", value.holdToExpand)
+            .putBoolean("hideSystemPopups", value.hideSystemPopups)
+            .putBoolean("calendar", value.calendar)
             .apply()
     }
 
@@ -164,20 +177,70 @@ class IslandPreferences(context: Context) {
         prefs.edit().putStringSet(key, value.toSet()).apply()
     }
 
-    /** Minutnik przeżywa restart procesu: zapisujemy godzinę zakończenia, a nie licznik. */
-    fun saveTimer(endsAtWallClock: Long, totalMs: Long) {
-        prefs.edit().putLong(KEY_TIMER_END, endsAtWallClock).putLong(KEY_TIMER_TOTAL, totalMs).apply()
+    /** Minutniki przeżywają restart procesu: zapisujemy godzinę zakończenia, a nie licznik. */
+    fun saveTimers(timers: List<SavedTimer>) = saveList(KEY_TIMERS, timers) {
+        JSONObject().put("total", it.totalMs).put("end", it.endsAt).put("paused", it.pausedRemainingMs).put("label", it.label)
     }
 
-    fun clearTimer() {
-        prefs.edit().remove(KEY_TIMER_END).remove(KEY_TIMER_TOTAL).apply()
+    fun loadTimers(): List<SavedTimer> {
+        // Do wersji 1.0.0-beta3 był jeden minutnik pod własnymi kluczami.
+        val oldEnd = prefs.getLong(KEY_TIMER_END, 0L)
+        val oldTotal = prefs.getLong(KEY_TIMER_TOTAL, 0L)
+        if (oldEnd > 0L && oldTotal > 0L) {
+            saveTimers(listOf(SavedTimer(oldTotal, endsAt = oldEnd)))
+            prefs.edit().remove(KEY_TIMER_END).remove(KEY_TIMER_TOTAL).apply()
+        }
+        return loadList(KEY_TIMERS) {
+            SavedTimer(it.getLong("total"), it.optLong("end"), it.optLong("paused"), it.optString("label"))
+        }
     }
 
-    fun loadTimer(): Pair<Long, Long>? {
-        val end = prefs.getLong(KEY_TIMER_END, 0L)
-        val total = prefs.getLong(KEY_TIMER_TOTAL, 0L)
-        return if (end > 0L && total > 0L) end to total else null
+    fun saveReminders(reminders: List<ReminderInfo>) = saveList(KEY_REMINDERS, reminders) {
+        JSONObject().put("id", it.id).put("text", it.text).put("at", it.at)
     }
+
+    fun loadReminders(): List<ReminderInfo> =
+        loadList(KEY_REMINDERS) { ReminderInfo(it.getInt("id"), it.getString("text"), it.getLong("at")) }
+
+    /** Stoper: [startedAt] to godzina startu albo 0, gdy jest wstrzymany. */
+    fun saveStopwatch(startedAt: Long, accumulatedMs: Long, laps: List<Long>) {
+        if (startedAt == 0L && accumulatedMs == 0L) return prefs.edit().remove(KEY_STOPWATCH).apply()
+        val numbers = listOf(startedAt, accumulatedMs) + laps
+        prefs.edit().putString(KEY_STOPWATCH, numbers.joinToString(",")).apply()
+    }
+
+    fun loadStopwatch(): Triple<Long, Long, List<Long>>? {
+        val numbers = prefs.getString(KEY_STOPWATCH, null)?.split(',')?.mapNotNull { it.toLongOrNull() } ?: return null
+        return if (numbers.size >= 2) Triple(numbers[0], numbers[1], numbers.drop(2)) else null
+    }
+
+    private fun <T> saveList(key: String, items: List<T>, write: (T) -> JSONObject) {
+        if (items.isEmpty()) return prefs.edit().remove(key).apply()
+        val array = JSONArray()
+        items.forEach { array.put(write(it)) }
+        prefs.edit().putString(key, array.toString()).apply()
+    }
+
+    private fun <T> loadList(key: String, read: (JSONObject) -> T): List<T> {
+        val raw = prefs.getString(key, null) ?: return emptyList()
+        return try {
+            val array = JSONArray(raw)
+            (0 until array.length()).map { read(array.getJSONObject(it)) }
+        } catch (_: JSONException) {
+            prefs.edit().remove(key).apply()
+            emptyList()
+        }
+    }
+
+    /** Kiedy użytkownik wyczyścił historię: starsze powiadomienia już do niej nie wracają. */
+    var historyClearedAt: Long
+        get() = prefs.getLong(KEY_HISTORY_CLEARED, 0L)
+        set(value) = prefs.edit().putLong(KEY_HISTORY_CLEARED, value).apply()
+
+    /** Godzina uciszenia muzyki; 0, gdy nic nie jest ustawione. Też przeżywa restart procesu. */
+    var musicSleepEnd: Long
+        get() = prefs.getLong(KEY_MUSIC_SLEEP, 0L)
+        set(value) = prefs.edit().putLong(KEY_MUSIC_SLEEP, value).apply()
 
     /**
      * Wersja 0.1.x zapisywała komplet wymiarów przy każdej zmianie, także nietkniętych. Usuwamy
@@ -223,9 +286,16 @@ class IslandPreferences(context: Context) {
         const val KEY_MUTED = "mutedPackages"
         const val KEY_KNOWN_APPS = "knownPackages"
         private const val KEY_FAVORITES = "favoriteApps"
+        const val KEY_QUIETED_CHANNELS = "quietedChannels"
+        const val KEY_KEPT_CHANNELS = "keptChannels"
+        private const val KEY_HISTORY_CLEARED = "historyClearedAt"
         private const val KEY_HISTORY = "recent_notifications"
         private const val KEY_TIMER_END = "timerEndsAt"
         private const val KEY_TIMER_TOTAL = "timerTotalMs"
+        private const val KEY_TIMERS = "timers"
+        private const val KEY_REMINDERS = "reminders"
+        private const val KEY_STOPWATCH = "stopwatch"
+        private const val KEY_MUSIC_SLEEP = "musicSleepEndsAt"
         private const val KEY_VERSION = "settingsVersion"
     }
 }

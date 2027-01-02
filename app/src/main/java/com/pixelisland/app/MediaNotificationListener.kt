@@ -26,6 +26,8 @@ import com.pixelisland.app.model.ReplyTarget
 import com.pixelisland.app.system.AppLookup
 import com.pixelisland.app.system.LockMonitor
 import com.pixelisland.app.system.MediaSessions
+import com.pixelisland.app.system.PopupSilencer
+import com.pixelisland.app.system.ReminderNotifier
 import com.pixelisland.app.system.toSmallBitmap
 
 /**
@@ -40,13 +42,17 @@ class MediaNotificationListener : NotificationListenerService() {
         MediaSessions(this, ComponentName(this, MediaNotificationListener::class.java), apps)
     }
     private val filter = NotificationFilter()
+    private val popups by lazy { PopupSilencer(this) }
 
     override fun onListenerConnected() {
         super.onListenerConnected()
         instance = this
         sessions.start()
         // Po restarcie usługi odzyskujemy trwającą rozmowę i nawigację, ale nie pokazujemy starych wiadomości.
-        activeNotifications.orEmpty().forEach { handle(it, currentRanking, restoring = true) }
+        val active = activeNotifications.orEmpty()
+        IslandRepository.keepNotifications(active.map { it.key }.toSet())
+        active.forEach { handle(it, currentRanking, restoring = true) }
+        popups.sync()
     }
 
     override fun onListenerDisconnected() {
@@ -57,6 +63,7 @@ class MediaNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification, rankingMap: RankingMap?) {
         handle(sbn, rankingMap, restoring = false)
+        popups.onPosted(sbn, rankingMap)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
@@ -64,9 +71,42 @@ class MediaNotificationListener : NotificationListenerService() {
         IslandRepository.onNotificationRemoved(sbn.key)
     }
 
+    /** Po zmianie ustawienia „Ukryj systemowe dymki”. */
+    fun syncPopups() = popups.sync()
+
+    /**
+     * Aplikacje często wysyłają to samo powiadomienie jeszcze raz i unieważniają poprzednie odnośniki. Zapamiętany
+     * przestaje wtedy działać, więc przed użyciem bierzemy aktualny prosto z telefonu.
+     */
+    fun refreshed(info: NotificationInfo): NotificationInfo {
+        if (info.isSample) return info
+        val notification = try {
+            getActiveNotifications(arrayOf(info.key))?.firstOrNull()?.notification
+        } catch (e: SecurityException) {
+            Log.w(TAG, "Nie można odczytać powiadomienia", e)
+            null
+        } ?: return info
+        return info.copy(
+            contentIntent = notification.contentIntent ?: info.contentIntent,
+            actions = quickActions(notification).ifEmpty { info.actions },
+            reply = replyTarget(notification) ?: info.reply,
+            autoCancel = notification.flags and Notification.FLAG_AUTO_CANCEL != 0,
+        )
+    }
+
+    /** Telefon sam chowa powiadomienie i sam je przywraca, także po restarcie. @return czy się udało */
+    fun snooze(key: String, durationMs: Long): Boolean = try {
+        snoozeNotification(key, durationMs)
+        true
+    } catch (e: SecurityException) {
+        Log.w(TAG, "Nie można odłożyć powiadomienia", e)
+        false
+    }
+
     private fun handle(sbn: StatusBarNotification, ranking: RankingMap?, restoring: Boolean) {
-        if (sbn.packageName == packageName) return
         val notification = sbn.notification ?: return
+        // Z własnych powiadomień na wyspę trafiają tylko przypomnienia; alarm minutnika ma tam osobne miejsce.
+        if (sbn.packageName == packageName && notification.channelId != ReminderNotifier.CHANNEL_ID) return
         when {
             isCall(sbn, notification) -> IslandRepository.setCall(readCall(sbn, notification))
             isNavigation(sbn, notification) -> readNavigation(sbn, notification)?.let(IslandRepository::setNavigation)
@@ -187,29 +227,31 @@ class MediaNotificationListener : NotificationListenerService() {
             ),
             mutedPackages = IslandRepository.mutedPackages.value,
         )
-        if (verdict == NotificationVerdict.IGNORE || restoring) return
+        if (verdict == NotificationVerdict.IGNORE) return
 
         val appName = apps.label(sbn.packageName)
-        IslandRepository.postNotification(
-            NotificationInfo(
-                key = sbn.key,
-                packageName = sbn.packageName,
-                appName = appName,
-                title = title.ifBlank { appName },
-                text = text.take(MAX_TEXT),
-                timestamp = sbn.postTime,
-                picture = lastMessage?.person?.icon?.toIcon(this)?.toSmallBitmap(this)
-                    ?: notification.getLargeIcon()?.toSmallBitmap(this),
-                appIcon = apps.icon(sbn.packageName),
-                contentIntent = notification.contentIntent,
-                actions = quickActions(notification),
-                reply = replyTarget(notification),
-                smartReplies = if (ranked) ranking.smartReplies.map { it.toString() }.take(3) else emptyList(),
-                autoCancel = notification.flags and Notification.FLAG_AUTO_CANCEL != 0,
-                hiddenOnLock = hiddenOnLock(sbn.key, notification, rankingMap),
-            ),
-            show = verdict == NotificationVerdict.SHOW,
+        val info = NotificationInfo(
+            key = sbn.key,
+            packageName = sbn.packageName,
+            appName = appName,
+            title = title.ifBlank { appName },
+            text = text.take(MAX_TEXT),
+            timestamp = sbn.postTime,
+            picture = lastMessage?.person?.icon?.toIcon(this)?.toSmallBitmap(this)
+                ?: notification.getLargeIcon()?.toSmallBitmap(this),
+            appIcon = apps.icon(sbn.packageName),
+            contentIntent = notification.contentIntent,
+            actions = quickActions(notification),
+            reply = replyTarget(notification),
+            smartReplies = if (ranked) ranking.smartReplies.map { it.toString() }.take(3) else emptyList(),
+            autoCancel = notification.flags and Notification.FLAG_AUTO_CANCEL != 0,
+            hiddenOnLock = hiddenOnLock(sbn.key, notification, rankingMap),
         )
+        if (restoring) {
+            IslandRepository.rememberNotification(info)
+        } else {
+            IslandRepository.postNotification(info, show = verdict == NotificationVerdict.SHOW)
+        }
     }
 
     /**

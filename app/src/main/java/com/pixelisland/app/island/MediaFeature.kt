@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bedtime
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.MusicNote
@@ -76,6 +77,7 @@ internal object MediaFeature : IslandFeature {
 
 @Composable
 private fun MediaIsland(media: MediaInfo, state: IslandState, accent: Color, actions: IslandActions) {
+    var choosingSleep by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxWidth().padding(start = Side, end = Side, top = 16.dp, bottom = 18.dp)) {
         Row(Modifier.fillMaxWidth().pressable(stringResource(R.string.media_open)) { actions.openApp(media.packageName) }) {
             Picture(media.artwork, Icons.Rounded.MusicNote, 62.dp, RoundedCornerShape(14.dp), tint = accent)
@@ -95,10 +97,61 @@ private fun MediaIsland(media: MediaInfo, state: IslandState, accent: Color, act
                     )
                 }
                 if (media.isPlaying) PlayingBars(accent, Modifier.padding(start = 12.dp, end = 4.dp))
+                if (!media.isSample) SleepButton(state.musicSleepAt) { choosingSleep = !choosingSleep }
             }
         }
         if (media.durationMs > 0L) MediaProgress(media, actions)
         MediaButtons(media, actions)
+        if (choosingSleep) SleepChoices(state.musicSleepAt > 0L, actions) { choosingSleep = false }
+    }
+}
+
+/** Księżyc, a gdy muzyka ma ucichnąć, także ile minut zostało. */
+@Composable
+private fun SleepButton(sleepAt: Long, onClick: () -> Unit) {
+    val active = sleepAt > 0L
+    if (active) {
+        val now by rememberNow(true, 1_000L, SystemClock::elapsedRealtime)
+        val minutes = ((sleepAt - now).coerceAtLeast(0L) + 59_999L) / 60_000L
+        OneLine(
+            stringResource(R.string.minutes_short, minutes.toInt()),
+            Modifier.padding(start = 10.dp),
+            IslandColors.Indigo,
+            small = true,
+        )
+    }
+    RoundButton(
+        Icons.Rounded.Bedtime, stringResource(R.string.media_sleep), onClick,
+        container = Color.Transparent,
+        content = if (active) IslandColors.Indigo else IslandColors.TextMuted,
+    )
+}
+
+@Composable
+private fun SleepChoices(active: Boolean, actions: IslandActions, onChosen: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(top = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(15, 30, 60).forEach { minutes ->
+            TextButtonPill(
+                stringResource(R.string.minutes_short, minutes),
+                {
+                    actions.startMusicSleep(minutes * 60_000L)
+                    onChosen()
+                },
+                Modifier.weight(1f),
+                container = IslandColors.Indigo.copy(alpha = 0.3f),
+                content = IslandColors.Indigo,
+            )
+        }
+        if (active) {
+            TextButtonPill(
+                stringResource(R.string.media_sleep_off),
+                {
+                    actions.stopMusicSleep()
+                    onChosen()
+                },
+                Modifier.weight(1f),
+            )
+        }
     }
 }
 

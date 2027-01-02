@@ -2,6 +2,7 @@ package com.pixelisland.app.data
 
 import android.content.Context
 import androidx.annotation.VisibleForTesting
+import com.pixelisland.app.model.CalendarInfo
 import com.pixelisland.app.model.CallInfo
 import com.pixelisland.app.model.HeadphonesInfo
 import com.pixelisland.app.model.IslandAppearance
@@ -14,10 +15,12 @@ import com.pixelisland.app.model.MediaInfo
 import com.pixelisland.app.model.NavigationInfo
 import com.pixelisland.app.model.NotificationInfo
 import com.pixelisland.app.model.PowerSource
+import com.pixelisland.app.model.ReminderInfo
 import com.pixelisland.app.model.RingerMode
 import com.pixelisland.app.model.TorchInfo
-import com.pixelisland.app.model.currentPanel
-import com.pixelisland.app.model.panels
+import com.pixelisland.app.model.moved
+import com.pixelisland.app.system.AlarmKind
+import com.pixelisland.app.system.ReminderNotifier
 import com.pixelisland.app.system.TimerAlarm
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -35,15 +38,19 @@ enum class OverlayLayer { ACCESSIBILITY, APPLICATION }
 object IslandRepository {
 
     const val MAX_FAVORITES = 5
+    const val MAX_TIMERS = ClockPart.MAX_TIMERS
+    const val TIMER_LABEL_LIMIT = ClockPart.LABEL_LIMIT
 
     private val store = IslandStore()
     private val media = MediaPart(store)
+    private val musicSleep = MusicSleepPart(store, media)
     private val device = DevicePart(store)
     private val live = LivePart(store)
     private val calls = CallsPart(store)
     private val navigation = NavigationPart(store)
     private val notifications = NotificationsPart(store, live)
     private val clock = ClockPart(store)
+    private val plannedReminders = RemindersPart(store)
     private val samples = SamplesPart(store, live)
 
     val state: StateFlow<IslandState> = store.state.asStateFlow()
@@ -70,7 +77,17 @@ object IslandRepository {
         samples.load()
         notifications.load()
         _favorites.value = store.preferences.loadFavorites()
-        clock.load(TimerAlarm(context.applicationContext))
+        val app = context.applicationContext
+        clock.load(TimerAlarm(app, AlarmKind.TIMER))
+        musicSleep.load(TimerAlarm(app, AlarmKind.MUSIC_SLEEP))
+        plannedReminders.load(TimerAlarm(app, AlarmKind.REMINDER), ReminderNotifier(app))
+    }
+
+    /** Telefon obudził aplikację o ustawionej porze. */
+    fun onAlarm(kind: AlarmKind) = when (kind) {
+        AlarmKind.TIMER -> clock.onAlarm()
+        AlarmKind.MUSIC_SLEEP -> musicSleep.onAlarm()
+        AlarmKind.REMINDER -> plannedReminders.onAlarm()
     }
 
     // --- Wyspa ---
@@ -86,11 +103,10 @@ object IslandRepository {
 
     fun toggleExpanded() = if (store.current.expanded) collapse() else expand()
 
-    /** Przechodzi do sąsiedniego panelu; na końcach listy nic się nie dzieje. */
-    fun movePanel(step: Int) = store.update {
-        val panels = it.panels()
-        val target = panels.getOrNull(panels.indexOf(it.currentPanel()) + step) ?: return@update it
-        it.copy(panel = target, replying = false)
+    /** Przechodzi do sąsiedniego powiadomienia albo panelu; na końcach listy nic się nie dzieje. */
+    fun movePanel(step: Int) {
+        store.update { it.moved(step) }
+        notifications.onBrowsed()
     }
 
     fun dismissPopup() = store.dismissPopup()
@@ -101,6 +117,10 @@ object IslandRepository {
 
     fun setMedia(info: MediaInfo) = media.set(info)
     fun seekTo(positionMs: Long) = media.seekTo(positionMs)
+
+    /** Za [durationMs] muzyka łagodnie ucichnie i się zatrzyma. */
+    fun startMusicSleep(durationMs: Long) = musicSleep.start(durationMs)
+    fun stopMusicSleep() = musicSleep.stop()
 
     // --- Telefon: bateria, słuchawki, latarka, dźwięk, blokada ---
 
@@ -114,7 +134,9 @@ object IslandRepository {
     fun setTorch(info: TorchInfo) = device.setTorch(info)
     fun setRinger(mode: RingerMode, announce: Boolean) = device.setRinger(mode, announce)
     fun setDoNotDisturb(on: Boolean, announce: Boolean) = device.setDoNotDisturb(on, announce)
-    fun setVolume(volume: Float, announce: Boolean) = device.setVolume(volume, announce)
+    fun setVolume(volume: Float, announce: Boolean) = 
+        // Ściszanie do snu to nie przycisk głośności, więc wyspa o nim nie mówi.
+        device.setVolume(volume, announce && !musicSleep.isFading)
 
     /** @return czy coś się zmieniło */
     fun setLock(locked: Boolean, secured: Boolean): Boolean = device.setLock(locked, secured)
@@ -131,8 +153,13 @@ object IslandRepository {
     val knownPackages: StateFlow<Set<String>> = notifications.knownPackages.asStateFlow()
 
     fun postNotification(info: NotificationInfo, show: Boolean) = notifications.post(info, show)
+    fun rememberNotification(info: NotificationInfo) = notifications.remember(info)
     fun onNotificationRemoved(key: String) = notifications.onRemoved(key)
-    fun clearNotification() = notifications.clear()
+    fun clearNotification(key: String) = notifications.clear(key)
+    fun keepNotifications(keys: Set<String>) = notifications.keepOnly(keys)
+    fun startSnooze() = notifications.startSnooze()
+    fun cancelSnooze() = notifications.cancelSnooze()
+    fun finishSnooze(key: String, done: Boolean) = notifications.finishSnooze(key, done)
     fun clearHistory() = notifications.clearHistory()
     fun setMuted(packageName: String, muted: Boolean) = notifications.setMuted(packageName, muted)
     fun startReply() = notifications.startReply()
@@ -148,13 +175,26 @@ object IslandRepository {
 
     // --- Minutnik i stoper ---
 
-    fun startTimer(durationMs: Long) = clock.startTimer(durationMs)
-    fun addToTimer(extraMs: Long) = clock.addToTimer(extraMs)
-    fun toggleTimer() = clock.toggleTimer()
-    fun stopTimer() = clock.stopTimer()
+    /** Bez podanego numeru polecenia dotyczą najważniejszego minutnika. */
+    fun startTimer(durationMs: Long, label: String = ""): Boolean = clock.startTimer(durationMs, label)
+    fun addToTimer(extraMs: Long, id: Int = store.current.timer.id) = clock.addToTimer(extraMs, id)
+    fun toggleTimer(id: Int = store.current.timer.id) = clock.toggleTimer(id)
+    fun stopTimer(id: Int = store.current.timer.id) = clock.stopTimer(id)
+    fun dismissFinishedTimers() = clock.dismissFinished()
     fun toggleStopwatch() = clock.toggleStopwatch()
     fun recordLap() = clock.recordLap()
     fun resetStopwatch() = clock.resetStopwatch()
+
+    // --- Przypomnienia i kalendarz ---
+
+    val reminders: StateFlow<List<ReminderInfo>> = plannedReminders.planned.asStateFlow()
+
+    fun startReminder() = plannedReminders.startWriting()
+    fun addReminder(text: String, at: Long): Boolean = plannedReminders.add(text, at)
+    fun confirmReminder() = plannedReminders.confirmOnIsland()
+    fun removeReminder(id: Int) = plannedReminders.remove(id)
+
+    fun setCalendar(info: CalendarInfo) = store.update { it.copy(calendar = info) }
 
     // --- Ustawienia ---
 
@@ -162,6 +202,10 @@ object IslandRepository {
         _favorites.value = packages.take(MAX_FAVORITES)
         store.preferences.saveFavorites(_favorites.value)
     }
+
+    /** Kanały powiadomień, którym wyłączyliśmy dymki, i te, których nie wolno ruszać. */
+    fun loadChannels(key: String): Set<String> = store.preferences.loadSet(key)
+    fun saveChannels(key: String, channels: Set<String>) = store.preferences.saveSet(key, channels)
 
     fun updateAppearance(change: (IslandAppearance) -> IslandAppearance) {
         store.update { it.copy(appearance = change(it.appearance)) }
@@ -178,11 +222,14 @@ object IslandRepository {
                 call = if (options.calls) current.call else CallInfo(),
                 navigation = if (options.navigation) current.navigation else NavigationInfo(),
                 notification = if (options.notifications) current.notification else null,
+                inbox = if (options.notifications) current.inbox else emptyList(),
+                snoozing = current.snoozing && options.notifications,
             )
         }
         val options = store.current.options
         store.preferences.saveOptions(options)
         live.applyOptions(options)
+        if (!options.media) musicSleep.stop()
         if (!options.keepHistory && history.value.isNotEmpty()) clearHistory()
     }
 

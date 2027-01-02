@@ -94,8 +94,15 @@ tap_outside
 check "dotknięcie obok zamyka panel" "wait_for is_collapsed 5"
 
 echo "== Dotyk obok wyspy trafia do systemu"
-adb shell input swipe $((W / 6)) 5 $((W / 6)) $((H / 2)) 400
-check "pasek stanu nadal da się rozwinąć" "wait_for 'adb shell dumpsys window | grep mCurrentFocus | grep -q NotificationShade' 8"
+shade_open() { adb shell dumpsys window | grep mCurrentFocus | grep -q NotificationShade; }
+# Tuż po starcie emulator potrafi zgubić gest, więc próbujemy do trzech razy i mówimy o tym w logu.
+SHADE=0
+for attempt in 1 2 3; do
+  adb shell input swipe $((W / 6)) 5 $((W / 6)) $((H / 2)) 400
+  wait_for shade_open 8 && { SHADE=1; break; }
+  echo "-- próba $attempt: pasek się nie rozwinął, na wierzchu $(adb shell dumpsys window | grep mCurrentFocus)"
+done
+check "pasek stanu nadal da się rozwinąć" "[ $SHADE = 1 ]"
 adb shell cmd statusbar collapse; sleep 2
 
 echo "== Wiadomość"
@@ -115,6 +122,30 @@ send message; sleep 2
 tap 295 136
 check "przycisk z powiadomienia działa" "wait_for 'sent kind=read' 12"
 send clear; sleep 2
+
+echo "== Powiadomienie wysłane drugi raz"
+send message; sleep 1; send repost; sleep 2
+tap 205 74; shot po-powtorce
+check "dotknięcie nadal otwiera treść" "resumed | grep -q $TEST"
+adb shell input keyevent KEYCODE_HOME; sleep 2; send clear; sleep 2
+
+echo "== Odkładanie i kilka powiadomień"
+active_key() { adb shell cmd notification list | grep "$TEST|$1|" | tr -d '\r ' | head -1; }
+# Osobna rozmowa, bo Android ukrywa też nowe wiadomości w odłożonej, a dalsze testy używają pierwszej.
+send later; sleep 2; KEY=$(active_key 8)
+tap 359 136; shot odloz-wybor
+check "zegar otwiera wybór czasu" "is_wide"
+tap 103 136; shot odlozono
+check "odłożone powiadomienie znika z telefonu" "wait_for '[ -z \"\$(active_key 8)\" ]' 8"
+echo "odłożone: $KEY"; adb shell dumpsys notification | grep -iA6 "snoozed notif" | head -12
+send clear; sleep 2
+send message; sleep 7; send missed; sleep 8
+tap_island; shot dwa-nowsze
+adb shell input swipe "$(px 120)" "$(px 50)" "$(px 330)" "$(px 50)" 200; sleep 3; shot dwa-starsze
+# Teraz na wierzchu jest starsza wiadomość od Ani, więc dotknięcie otwiera właśnie ją.
+tap 205 74; shot dwa-otwarte
+check "przesunięcie pokazuje starsze powiadomienie" "! adb shell cmd notification list | grep -q '$TEST|1|'"
+adb shell input keyevent KEYCODE_HOME; sleep 1; send clear; sleep 2
 
 echo "== Odpowiadanie z wyspy"
 send message; sleep 2
@@ -318,12 +349,139 @@ for _ in 1 2 3; do
   adb shell input keyevent KEYCODE_SLEEP; sleep 1; adb shell input keyevent KEYCODE_WAKEUP
   adb shell wm dismiss-keyguard; sleep 2; adb shell input text 1234; adb shell input keyevent KEYCODE_ENTER; sleep 2
 done
+# Wolny emulator czasem gubi PIN i telefon naprawdę zostaje zablokowany. O tym, czy jest zablokowany, mówi
+# system, a nie wyspa, więc zacięty stan wyspy nadal nie przejdzie.
+phone_locked() { adb shell dumpsys trust | grep -m1 "(current)" | grep -q "deviceLocked=1"; }
+adb shell dumpsys trust | grep -m1 "(current)"
+for attempt in 1 2 3; do
+  phone_locked || break
+  echo "-- próba $attempt: telefon nadal zablokowany, wpisuję PIN jeszcze raz"
+  adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 4
+  adb shell input text 1234; adb shell input keyevent KEYCODE_ENTER; sleep 4
+done
+check "telefon jest odblokowany" "! phone_locked"
 check "stan blokady nie zacina się" "wait_for is_open 6"
 adb logcat -d -s PixelIsland | grep -E "Blokada:|ekranu blokady" | tail -14
 phone_hides 1; adb shell locksettings clear --old 1234; send clear; sleep 2
 
+echo "== Bez systemowych dymków"
+# Dotyka elementu o podanym napisie (wyrażenie regularne).
+tap_text() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  local bounds
+  bounds=$(adb shell cat /sdcard/ui.xml | grep -oE "(text|content-desc)=\"($1)\"[^>]*bounds=\"[^\"]+\"" | head -1 | grep -oE "[0-9]+" | tail -4 | tr '\n' ' ')
+  [ -z "$bounds" ] && { echo "-- nie widać: $1"; return 1; }
+  set -- $bounds
+  adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 3
+}
+channel_importance() { adb shell dumpsys notification | grep -A400 "AppSettings: $TEST " | grep -m1 -oE "mId='tests'.*mImportance=[0-9]" | grep -oE "[0-9]$"; }
+# Czy Android rysuje teraz własny dymek.
+headsup() { adb shell dumpsys window windows | grep -A30 "NotificationShade}" | grep -m1 -oE "touchable region=SkRegion.*"; }
+adb shell input keyevent KEYCODE_HOME; sleep 1; send message; sleep 2; shot dymek-przed; echo "okno dymku przed: $(headsup)"; send clear
+echo "ważność przed: $(channel_importance)"
+adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 4
+adb shell input tap $((W * 3 / 8)) $((H - $(px 60))); sleep 3
+tap_text "Ukryj systemowe dymki"; shot dymki-wyjasnienie
+tap_text "Dalej"; shot dymki-zgoda-bluetooth
+tap_text "Allow|ALLOW"; shot dymki-urzadzenia
+adb shell input keyevent KEYCODE_BACK; sleep 1
+# Emulator nie ma sparowanych urządzeń, więc połączenie dodajemy z powłoki. Samo pytanie systemu trzeba sprawdzić na telefonie.
+adb shell cmd companiondevice associate 0 $PKG 00:11:22:33:44:55; sleep 2
+tap_text "Ukryj systemowe dymki"; shot dymki-wlaczone
+adb shell input keyevent KEYCODE_HOME; sleep 1
+send message; sleep 9; send clear; sleep 3
+echo "ważność po: $(channel_importance)"
+adb logcat -d -s PixelIsland | grep -iE "dymk" | tail -6
+check "dymek jest wyłączony, a dźwięk zostaje" "[ \"\$(channel_importance)\" = 3 ]"
+send message; sleep 2; shot dymek-po; echo "okno dymku po: $(headsup)"
+check "wyspa nadal pokazuje powiadomienie" "is_wide"
+sleep 6; shot kropka; send clear; sleep 2
+adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3
+tap_text "Ukryj systemowe dymki"; sleep 2; shot historia
+echo "ważność po wyłączeniu: $(channel_importance)"
+check "wyłączenie opcji przywraca dymki" "[ \"\$(channel_importance)\" = 4 ]"
+
+echo "== Kilka minutników"
+adb shell input keyevent KEYCODE_HOME; sleep 2
+open_quick; tap $TILE_TIMER 81; tap 250 161; tap_outside
+open_quick; tap $TILE_TIMER 81; tap 160 161; shot dwa-minutniki; tap_outside
+open_clock() { adb shell am start -W -n $PKG/.MainActivity --es tab CLOCK >/dev/null; sleep 4; }
+timers_count() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -oE 'text="Anuluj"' | wc -l; }
+open_clock; shot czas-dwa-minutniki
+check "dwa minutniki działają obok siebie" "[ \$(timers_count) = 2 ]"
+tap_text "Anuluj"; tap_text "Anuluj"
+check "oba da się usunąć" "[ \$(timers_count) = 0 ]"
+
+echo "== Kalendarz"
+CAL="content://com.android.calendar"
+adb shell "content insert --uri '$CAL/calendars?caller_is_syncadapter=true&account_name=test&account_type=LOCAL' --bind account_name:s:test --bind account_type:s:LOCAL --bind name:s:test --bind calendar_displayName:s:test --bind calendar_access_level:i:700 --bind ownerAccount:s:test --bind visible:i:1 --bind sync_events:i:1 --bind calendar_color:i:255"
+CAL_ID=$(adb shell "content query --uri $CAL/calendars --projection _id --where \"account_name='test'\"" | grep -oE "_id=[0-9]+" | head -1 | cut -d= -f2)
+START=$((($(adb shell date +%s | tr -d '\r') + 600) * 1000))
+adb shell "content insert --uri $CAL/events --bind calendar_id:i:$CAL_ID --bind title:s:Dentysta --bind eventLocation:s:Rynek --bind dtstart:l:$START --bind dtend:l:$((START + 1800000)) --bind eventTimezone:s:UTC"
+echo "kalendarz $CAL_ID: $(adb shell "content query --uri $CAL/events --projection title:dtstart" | tail -1)"
+adb shell input swipe $((W / 2)) $((H * 3 / 4)) $((W / 2)) $((H / 4)) 600; sleep 2
+tap_text "Najbliższe wydarzenie"; shot kalendarz-zgoda
+tap_text "Allow|ALLOW"; shot kalendarz-wlaczony
+adb shell input keyevent KEYCODE_HOME; sleep 3; shot kalendarz-odliczanie
+check "wyspa odlicza do wydarzenia" "wait_for is_grown 10"
+tap_island; shot kalendarz-panel; tap_outside
+open_quick; shot kalendarz-szybki-panel; tap_outside
+adb shell "content delete --uri $CAL/events --where \"title='Dentysta'\""
+check "usunięte wydarzenie znika z wyspy" "wait_for is_collapsed 15"
+
+echo "== Muzyka do snu"
+# Zamiast czekać 15 minut przestawiamy zegar o 14 i ubijamy proces: po starcie zostaje mu minuta.
+media_volume() { adb shell cmd media_session volume --stream 3 --get | grep -oE "volume is [0-9]+" | grep -oE "[0-9]+"; }
+adb shell input keyevent KEYCODE_HOME; set_volume 10; sleep 4
+send music; sleep 4; tap_island; tap 359 67; shot sen-wybor
+tap 86 220; shot sen-ustawiony; tap_outside
+VOLUME_BEFORE=$(media_volume)
+# Zegar o podaną liczbę minut do przodu.
+skip_minutes() { adb shell "date @$(($(adb shell date +%s | tr -d '\r') + $1 * 60))" >/dev/null; }
+if adb root >/dev/null 2>&1; then
+  sleep 4; adb wait-for-device
+  adb shell settings put global auto_time 0
+  # Czyścimy log, żeby nie pomylić tej pauzy z wcześniejszą, ale awarie sprzed czyszczenia zostają w pliku.
+  adb logcat -d > "$OUT/logcat-wczesniej.txt"; adb logcat -c
+  skip_minutes 14
+  adb shell "kill -9 \$(pidof $PKG)"
+  check "po ubiciu procesu wyspa wraca" "wait_for island_exists 40"
+  for _ in $(seq 1 30); do sleep 3; echo -n "$(media_volume) "; sent "action=state:2" && break; done; echo
+  check "muzyka zatrzymuje się sama" "sent action=state:2"
+  adb logcat -d -s PixelIsland | grep "do snu"
+  check "przed zatrzymaniem robi się cicho" "logged 'do snu: zatrzymuję przy głośności 0'"
+  check "głośność wraca" "wait_for '[ \"\$(media_volume)\" = $VOLUME_BEFORE ]' 8"
+  echo "== Odłożone powiadomienie wraca po 15 minutach"
+  # Powłoka nie może sama przywrócić powiadomienia, więc tu też przestawiamy zegar.
+  send clear; sleep 3; send message; sleep 2
+  tap 359 136; tap 103 136
+  check "odłożone znika" "wait_for '[ -z \"\$(active_key 1)\" ]' 8"
+  sleep 4
+  check "wyspa jest zwinięta" "wait_for is_collapsed 8"
+  skip_minutes 16
+  check "po czasie wraca na wyspę" "wait_for is_wide 40"
+  shot odlozone-wrocilo
+  echo "== Przypomnienie z wyspy"
+  send clear; sleep 8
+  open_quick; tap $TILE_TIMER 81; shot przypomnienie-przycisk
+  tap 205 213
+  check "pisanie przypomnienia otwiera klawiaturę" "wait_for keyboard_shown 15"
+  adb shell input text Kawa; sleep 2; shot przypomnienie-pisanie
+  tap 65 126; shot przypomnienie-zapisane
+  reminder_planned() { adb shell dumpsys alarm | grep -q "walarm\*:REMINDER"; }
+  check "przypomnienie jest zaplanowane" "wait_for reminder_planned 5"
+  sleep 3; skip_minutes 11
+  check "o wybranej porze przychodzi na wyspę" "wait_for is_wide 40"
+  shot przypomnienie-przyszlo
+  check "przypomnienie jest na liście telefonu" "adb shell cmd notification list | grep -q '$PKG|.*|reminder|'"
+else
+  echo "-- bez roota nie da się przestawić zegara, pomijam"
+fi
+send clear; sleep 2
+
 echo "== Awarie"
-adb logcat -d > "$OUT/logcat.txt"
+touch "$OUT/logcat-wczesniej.txt"
+{ cat "$OUT/logcat-wczesniej.txt"; adb logcat -d; } > "$OUT/logcat.txt"
 grep -A14 "FATAL EXCEPTION" "$OUT/logcat.txt" | grep -A14 "Process: $PKG" | head -40
 check "brak awarii aplikacji" "! grep -A3 'FATAL EXCEPTION' '$OUT/logcat.txt' | grep -q 'Process: $PKG'"
 

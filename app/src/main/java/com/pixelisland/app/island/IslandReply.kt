@@ -101,13 +101,14 @@ internal fun ReplyIsland(notification: NotificationInfo, state: IslandState, wid
 }
 
 @Composable
-private fun ReplyField(
+internal fun ReplyField(
     value: TextFieldValue,
     hint: String,
     onChange: (TextFieldValue) -> Unit,
     onSend: () -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier,
+    imeAction: ImeAction = ImeAction.Send,
 ) {
     val focus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -127,7 +128,7 @@ private fun ReplyField(
         textStyle = IslandType.Body.copy(color = IslandColors.Text),
         cursorBrush = SolidColor(IslandColors.Blue),
         maxLines = 3,
-        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Send),
+        keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = imeAction),
         keyboardActions = KeyboardActions(onSend = { onSend() }),
         modifier = modifier
             .focusRequester(focus)

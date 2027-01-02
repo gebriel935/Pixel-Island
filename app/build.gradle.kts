@@ -12,8 +12,8 @@ android {
         applicationId = "com.pixelisland.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 10
-        versionName = "1.0.0-beta1"
+        versionCode = 13
+        versionName = "1.0.0-beta4"
     }
 
     signingConfigs {

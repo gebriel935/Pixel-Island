@@ -1,5 +1,6 @@
 package com.pixelisland.app.island
 
+import android.text.format.DateFormat
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,11 +11,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Snooze
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -22,6 +26,8 @@ import androidx.compose.ui.unit.dp
 import com.pixelisland.app.R
 import com.pixelisland.app.model.IslandState
 import com.pixelisland.app.model.NotificationInfo
+import com.pixelisland.app.model.shownNotification
+import java.util.Date
 
 @Composable
 internal fun NotificationContent(
@@ -77,11 +83,18 @@ internal fun NotificationIsland(
     width: Dp,
     actions: IslandActions,
     maxLines: Int = 2,
+    inPanel: Boolean = false,
 ) {
     Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
-        NotificationContent(notification, state, width, maxLines)
+        NotificationContent(
+            notification, state, width, maxLines,
+            topEnd = if (inPanel) arrivalTime(notification) else stringResource(R.string.now),
+        )
         val buttons = notification.actions.take(if (notification.canReply) 1 else 2)
-        if (!state.hidesContent(notification.hiddenOnLock) && (notification.canReply || buttons.isNotEmpty())) {
+        if (state.hidesContent(notification.hiddenOnLock)) return@Column
+        if (inPanel && state.snoozing) {
+            SnoozeChoices(notification, actions)
+        } else if (inPanel || notification.canReply || buttons.isNotEmpty()) {
             Row(
                 Modifier.fillMaxWidth().padding(start = Side, end = Side, top = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -95,20 +108,57 @@ internal fun NotificationIsland(
                 buttons.forEach { action ->
                     TextButtonPill(action.label, { actions.runAction(notification, action) }, Modifier.weight(1f))
                 }
+                if (notification.canReply || buttons.isNotEmpty()) {
+                    RoundButton(Icons.Rounded.Snooze, stringResource(R.string.snooze), actions::startSnooze)
+                } else {
+                    TextButtonPill(stringResource(R.string.snooze), actions::startSnooze, Modifier.weight(1f))
+                }
             }
         }
+    }
+}
+
+/** Na jak długo odłożyć. Po tym czasie telefon sam pokaże powiadomienie jeszcze raz. */
+@Composable
+private fun SnoozeChoices(notification: NotificationInfo, actions: IslandActions) {
+    Row(
+        Modifier.fillMaxWidth().padding(start = Side, end = Side, top = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        listOf(
+            stringResource(R.string.minutes_short, 15) to 15 * 60_000L,
+            stringResource(R.string.one_hour) to 60 * 60_000L,
+        ).forEach { (label, durationMs) ->
+            TextButtonPill(
+                label, { actions.snooze(notification, durationMs) }, Modifier.weight(1f),
+                container = IslandColors.Indigo.copy(alpha = 0.3f),
+                content = IslandColors.Indigo,
+            )
+        }
+        RoundButton(Icons.Rounded.Close, stringResource(R.string.cancel), actions::cancelSnooze)
+    }
+}
+
+/** „teraz” albo godzina, o której przyszło. */
+@Composable
+private fun arrivalTime(notification: NotificationInfo): String {
+    val fresh = System.currentTimeMillis() - notification.timestamp < 60_000L
+    return if (fresh || notification.timestamp == 0L) {
+        stringResource(R.string.now)
+    } else {
+        DateFormat.getTimeFormat(LocalContext.current).format(Date(notification.timestamp))
     }
 }
 
 /** Powiadomienie w otwartej wyspie: pełna treść albo pole odpowiedzi. */
 @Composable
 internal fun NotificationPanel(state: IslandState, width: Dp, actions: IslandActions) {
-    val shown = state.notification ?: return
+    val shown = state.shownNotification() ?: return
     if (state.replying) {
         ReplyIsland(shown, state, width, actions)
     } else {
         Box(Modifier.pressable { actions.openNotification(shown) }) {
-            NotificationIsland(shown, state, width, actions, maxLines = 7)
+            NotificationIsland(shown, state, width, actions, maxLines = 7, inPanel = true)
         }
     }
 }

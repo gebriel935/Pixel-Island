@@ -71,7 +71,9 @@ internal fun QuickIsland(state: IslandState, actions: IslandActions) {
                     actions.setTorch(!state.torch.isOn)
                 }
             }
-            QuickTile(TimerFeature.icon, stringResource(TimerFeature.title), tile, choosingTime) { choosingTime = !choosingTime }
+            QuickTile(TimerFeature.icon, stringResource(TimerFeature.title), tile, choosingTime) {
+                choosingTime = !choosingTime
+            }
             QuickTile(StopwatchFeature.icon, stringResource(StopwatchFeature.title), tile) {
                 if (state.stopwatch.isActive) actions.expand(IslandPanel.STOPWATCH) else actions.toggleStopwatch()
             }
@@ -82,7 +84,8 @@ internal fun QuickIsland(state: IslandState, actions: IslandActions) {
             QuickTile(Icons.Rounded.Settings, stringResource(R.string.settings), tile, onClick = actions::openSettings)
         }
         if (choosingTime) {
-            Row(
+            // Przy komplecie minutników nowy by się nie zmieścił, więc nie udajemy, że można go dodać.
+            if (state.timers.size < IslandRepository.MAX_TIMERS) Row(
                 Modifier.fillMaxWidth().padding(start = Side, end = Side, top = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
@@ -96,7 +99,15 @@ internal fun QuickIsland(state: IslandState, actions: IslandActions) {
                     )
                 }
             }
+            TextButtonPill(
+                stringResource(R.string.reminder_write),
+                actions::startReminder,
+                Modifier.fillMaxWidth().padding(start = Side, end = Side, top = 8.dp),
+                container = IslandColors.Blue.copy(alpha = 0.3f),
+                content = IslandColors.Blue,
+            )
         }
+        if (state.calendar.exists) NextEventRow(state, actions)
         if (favorites.isNotEmpty()) FavoriteApps(favorites, actions)
     }
 }

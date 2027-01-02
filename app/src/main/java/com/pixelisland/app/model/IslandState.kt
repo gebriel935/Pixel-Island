@@ -15,6 +15,8 @@ data class IslandState(
     val panel: IslandPanel? = null,
     /** Trwa pisanie odpowiedzi, więc okno wyspy przejmuje klawiaturę. */
     val replying: Boolean = false,
+    /** Użytkownik wybiera, na jak długo odłożyć powiadomienie. */
+    val snoozing: Boolean = false,
     val popup: IslandPopup? = null,
     /** Widać ekran blokady. */
     val locked: Boolean = false,
@@ -22,18 +24,32 @@ data class IslandState(
     val secured: Boolean = false,
     val media: MediaInfo = MediaInfo(),
     val battery: BatteryInfo = BatteryInfo(),
-    val timer: TimerInfo = TimerInfo(),
+    /** Uruchomione minutniki, w kolejności dodania. */
+    val timers: List<TimerInfo> = emptyList(),
     val stopwatch: StopwatchInfo = StopwatchInfo(),
     val call: CallInfo = CallInfo(),
     val navigation: NavigationInfo = NavigationInfo(),
+    val calendar: CalendarInfo = CalendarInfo(),
     val live: LiveInfo? = null,
     val torch: TorchInfo = TorchInfo(),
     val sound: SoundInfo = SoundInfo(),
     val headphones: HeadphonesInfo = HeadphonesInfo(),
+    /** Powiadomienie, które właśnie przyszło albo jest oglądane w panelu. */
     val notification: NotificationInfo? = null,
+    /** Nieotwarte powiadomienia, od najstarszego. */
+    val inbox: List<NotificationInfo> = emptyList(),
+    /** Kiedy uciszyć muzykę (SystemClock.elapsedRealtime) albo 0, gdy nic nie jest ustawione. */
+    val musicSleepAt: Long = 0L,
     val appearance: IslandAppearance = IslandAppearance(),
     val options: IslandOptions = IslandOptions(),
 ) {
+    /** Najważniejszy minutnik: ten, który dzwoni, potem najbliższy końca, a na końcu wstrzymany. */
+    val timer: TimerInfo
+        get() = timers.firstOrNull { it.phase == TimerPhase.FINISHED }
+            ?: timers.filter { it.phase == TimerPhase.RUNNING }.minByOrNull { it.deadlineElapsed }
+            ?: timers.firstOrNull { it.phase == TimerPhase.PAUSED }
+            ?: TimerInfo()
+
     /**
      * Czy schować treść. Decydują ustawienia telefonu ([hiddenByPhone]), a opcja w aplikacji
      * może ukryć więcej, ale nigdy nie pokaże tego, co telefon ukrywa.
@@ -45,6 +61,7 @@ data class IslandState(
 /** Krótkie komunikaty, które same znikają. */
 enum class IslandPopup {
     NOTIFICATION, NAVIGATION, HEADPHONES, CHARGING, LOW_BATTERY, UNLOCKED, SOUND_MODE, FOCUS, VOLUME, REPLY_SENT,
+    SNOOZED, REMINDER_SET,
 }
 
 data class MediaInfo(
@@ -94,6 +111,9 @@ data class TimerInfo(
     /** Chwila zakończenia (SystemClock.elapsedRealtime), gdy minutnik działa. */
     val deadlineElapsed: Long = 0L,
     val pausedRemainingMs: Long = 0L,
+    val id: Int = 0,
+    /** Nazwa nadana przez użytkownika, może być pusta. */
+    val label: String = "",
 ) {
     val isActive: Boolean get() = phase == TimerPhase.RUNNING || phase == TimerPhase.PAUSED
 
@@ -117,6 +137,25 @@ data class StopwatchInfo(
 
     fun elapsedAt(nowElapsed: Long): Long =
         accumulatedMs + if (isRunning) (nowElapsed - startedElapsed).coerceAtLeast(0L) else 0L
+}
+
+/** Przypomnienie wpisane przez użytkownika; [at] to System.currentTimeMillis. */
+data class ReminderInfo(val id: Int, val text: String, val at: Long)
+
+/** Najbliższe wydarzenie z kalendarza telefonu. Czasy to System.currentTimeMillis. */
+data class CalendarInfo(
+    val eventId: Long = 0L,
+    val title: String = "",
+    val location: String = "",
+    val beginAt: Long = 0L,
+    val endAt: Long = 0L,
+    /** Zaczyna się niedługo, więc wyspa odlicza. */
+    val isSoon: Boolean = false,
+) {
+    val exists: Boolean get() = beginAt > 0L
+    val isActive: Boolean get() = exists && isSoon
+
+    fun remainingAt(nowWallClock: Long): Long = (beginAt - nowWallClock).coerceAtLeast(0L)
 }
 
 enum class CallStatus { NONE, INCOMING, ONGOING }
@@ -265,6 +304,10 @@ data class IslandOptions(
     val hideInLandscape: Boolean = true,
     val hideContentWhenLocked: Boolean = false,
     val keepHistory: Boolean = true,
+    /** Powiadomienia pokazuje tylko wyspa, bez wyskakującego dymka Androida. */
+    val hideSystemPopups: Boolean = false,
+    /** Odliczanie do wydarzeń z kalendarza; wymaga zgody na kalendarz, więc domyślnie wyłączone. */
+    val calendar: Boolean = false,
 )
 
 /** Wygląd i położenie. Wymiary w dp. */
