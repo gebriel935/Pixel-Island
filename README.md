@@ -76,6 +76,7 @@ Nowa funkcja to zwykle: pole w `IslandState`, miejsce w `IslandRank`, część w
 
 ## Znane ograniczenia
 
+- Gdy rozmowa jest odłożona, Android ukrywa też nowe wiadomości w tej samej rozmowie. Wszystkie wracają razem po wybranym czasie.
 - Wyskakujące okienko Androida może pojawić się pod wyspą; można je wyłączyć osobno dla każdej aplikacji.
 - Przyciski wyciszenia i głośnika w rozmowie ma tylko systemowa aplikacja Telefon.
 - Bateria słuchawek pojawia się tylko, gdy słuchawki i system ją udostępniają.

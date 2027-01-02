@@ -48,6 +48,7 @@ class SendReceiver : BroadcastReceiver() {
         )
         when (kind) {
             "message" -> manager.notify(1, message(context))
+            "later" -> manager.notify(8, message(context))
             "call" -> manager.notify(2, incomingCall(context))
             "missed" -> manager.notify(3, missedCall(context))
             "progress" -> manager.notify(4, progress(context))

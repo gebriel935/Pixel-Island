@@ -117,12 +117,13 @@ check "przycisk z powiadomienia działa" "wait_for 'sent kind=read' 12"
 send clear; sleep 2
 
 echo "== Odkładanie i kilka powiadomień"
-active_message() { adb shell cmd notification list | grep "$TEST|1|" | tr -d '\r ' | head -1; }
-send message; sleep 2; KEY=$(active_message)
+active_key() { adb shell cmd notification list | grep "$TEST|$1|" | tr -d '\r ' | head -1; }
+# Osobna rozmowa, bo Android ukrywa też nowe wiadomości w odłożonej, a dalsze testy używają pierwszej.
+send later; sleep 2; KEY=$(active_key 8)
 tap 359 136; shot odloz-wybor
 check "zegar otwiera wybór czasu" "is_wide"
 tap 103 136; shot odlozono
-check "odłożone powiadomienie znika z telefonu" "wait_for '[ -z \"\$(active_message)\" ]' 8"
+check "odłożone powiadomienie znika z telefonu" "wait_for '[ -z \"\$(active_key 8)\" ]' 8"
 echo "odłożone: $KEY"; adb shell dumpsys notification | grep -iA6 "snoozed notif" | head -12
 send clear; sleep 2
 send message; sleep 7; send missed; sleep 8
@@ -365,7 +366,7 @@ if adb root >/dev/null 2>&1; then
   # Powłoka nie może sama przywrócić powiadomienia, więc tu też przestawiamy zegar.
   send clear; sleep 3; send message; sleep 2
   tap 359 136; tap 103 136
-  check "odłożone znika" "wait_for '[ -z \"\$(active_message)\" ]' 8"
+  check "odłożone znika" "wait_for '[ -z \"\$(active_key 1)\" ]' 8"
   sleep 4
   check "wyspa jest zwinięta" "wait_for is_collapsed 8"
   skip_minutes 16
