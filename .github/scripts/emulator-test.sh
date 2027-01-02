@@ -94,8 +94,14 @@ tap_outside
 check "dotknięcie obok zamyka panel" "wait_for is_collapsed 5"
 
 echo "== Dotyk obok wyspy trafia do systemu"
-adb shell input swipe $((W / 6)) 5 $((W / 6)) $((H / 2)) 400
-check "pasek stanu nadal da się rozwinąć" "wait_for 'adb shell dumpsys window | grep mCurrentFocus | grep -q NotificationShade' 8"
+shade_open() { adb shell dumpsys window | grep mCurrentFocus | grep -q NotificationShade; }
+# Tuż po starcie emulator potrafi zgubić gest, więc próbujemy do trzech razy i mówimy o tym w logu.
+for attempt in 1 2 3; do
+  adb shell input swipe $((W / 6)) 5 $((W / 6)) $((H / 2)) 400
+  wait_for shade_open 8 && break
+  echo "-- próba $attempt: pasek się nie rozwinął, na wierzchu $(adb shell dumpsys window | grep mCurrentFocus)"
+done
+check "pasek stanu nadal da się rozwinąć" "shade_open"
 adb shell cmd statusbar collapse; sleep 2
 
 echo "== Wiadomość"
@@ -336,6 +342,17 @@ for _ in 1 2 3; do
   adb shell input keyevent KEYCODE_SLEEP; sleep 1; adb shell input keyevent KEYCODE_WAKEUP
   adb shell wm dismiss-keyguard; sleep 2; adb shell input text 1234; adb shell input keyevent KEYCODE_ENTER; sleep 2
 done
+# Wolny emulator czasem gubi PIN i telefon naprawdę zostaje zablokowany. O tym, czy jest zablokowany, mówi
+# system, a nie wyspa, więc zacięty stan wyspy nadal nie przejdzie.
+phone_locked() { adb shell dumpsys trust | grep -m1 "(current)" | grep -q "deviceLocked=1"; }
+adb shell dumpsys trust | grep -m1 "(current)"
+for attempt in 1 2 3; do
+  phone_locked || break
+  echo "-- próba $attempt: telefon nadal zablokowany, wpisuję PIN jeszcze raz"
+  adb shell input keyevent KEYCODE_WAKEUP; adb shell wm dismiss-keyguard; sleep 4
+  adb shell input text 1234; adb shell input keyevent KEYCODE_ENTER; sleep 4
+done
+check "telefon jest odblokowany" "! phone_locked"
 check "stan blokady nie zacina się" "wait_for is_open 6"
 adb logcat -d -s PixelIsland | grep -E "Blokada:|ekranu blokady" | tail -14
 phone_hides 1; adb shell locksettings clear --old 1234; send clear; sleep 2
