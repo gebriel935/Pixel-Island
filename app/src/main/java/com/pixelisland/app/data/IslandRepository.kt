@@ -137,6 +137,7 @@ object IslandRepository {
     val knownPackages: StateFlow<Set<String>> = notifications.knownPackages.asStateFlow()
 
     fun postNotification(info: NotificationInfo, show: Boolean) = notifications.post(info, show)
+    fun rememberNotification(info: NotificationInfo) = notifications.remember(info)
     fun onNotificationRemoved(key: String) = notifications.onRemoved(key)
     fun clearNotification(key: String) = notifications.clear(key)
     fun keepNotifications(keys: Set<String>) = notifications.keepOnly(keys)
@@ -172,6 +173,10 @@ object IslandRepository {
         _favorites.value = packages.take(MAX_FAVORITES)
         store.preferences.saveFavorites(_favorites.value)
     }
+
+    /** Kanały powiadomień, którym wyłączyliśmy dymki, i te, których nie wolno ruszać. */
+    fun loadChannels(key: String): Set<String> = store.preferences.loadSet(key)
+    fun saveChannels(key: String, channels: Set<String>) = store.preferences.saveSet(key, channels)
 
     fun updateAppearance(change: (IslandAppearance) -> IslandAppearance) {
         store.update { it.copy(appearance = change(it.appearance)) }

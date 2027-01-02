@@ -102,7 +102,10 @@ internal fun CompactIsland(activity: IslandActivity?, state: IslandState, accent
             end = { Label("${state.battery.level}%", color) },
         )
     } else {
-        Box(Modifier.fillMaxWidth().height(height))
+        // Mała kropka: czekają nieotwarte powiadomienia.
+        CameraRow(height, state.appearance.cameraGap.dp, horizontalPadding = 15.dp, start = {}, end = {
+            if (state.inbox.isNotEmpty()) Box(Modifier.size(7.dp).clip(CircleShape).background(IslandColors.Blue))
+        })
     }
 }
 

@@ -273,6 +273,8 @@ data class IslandOptions(
     val hideInLandscape: Boolean = true,
     val hideContentWhenLocked: Boolean = false,
     val keepHistory: Boolean = true,
+    /** Powiadomienia pokazuje tylko wyspa, bez wyskakującego dymka Androida. */
+    val hideSystemPopups: Boolean = false,
 )
 
 /** Wygląd i położenie. Wymiary w dp. */

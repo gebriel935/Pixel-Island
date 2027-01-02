@@ -103,17 +103,22 @@ class SystemIslandActions(
     }
 
     override fun openNotification(notification: NotificationInfo) {
-        val opened = notification.contentIntent?.sendFromIsland(context) == true
+        val current = refreshed(notification)
+        val opened = current.contentIntent?.sendFromIsland(context) == true
         if (!opened && !notification.isSample) context.openApp(notification.packageName)
-        if (opened && notification.autoCancel) {
+        if (opened && current.autoCancel) {
             // Systemowe powiadomienie znika po otwarciu, tak jak po dotknięciu go na liście.
             MediaNotificationListener.instance?.cancelNotification(notification.key)
         }
         finishNotification(notification)
     }
 
+    private fun refreshed(notification: NotificationInfo): NotificationInfo =
+        MediaNotificationListener.instance?.refreshed(notification) ?: notification
+
     override fun runAction(notification: NotificationInfo, action: NotificationAction) {
-        action.intent.sendFromIsland(context)
+        val current = refreshed(notification).actions.firstOrNull { it.label == action.label } ?: action
+        current.intent.sendFromIsland(context)
         finishNotification(notification)
     }
 
@@ -136,7 +141,7 @@ class SystemIslandActions(
     override fun sendReply(notification: NotificationInfo, text: String) {
         val message = text.trim()
         if (message.isEmpty()) return
-        repository.finishReply(sent = notification.isSample || notification.reply?.send(context, message) == true)
+        repository.finishReply(sent = notification.isSample || refreshed(notification).reply?.send(context, message) == true)
     }
 
     override fun answer(call: CallInfo) {

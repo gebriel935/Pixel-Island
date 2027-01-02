@@ -147,6 +147,32 @@ class NotificationsTest : RepositoryTest() {
         assertNull(state.popup)
     }
 
+    @Test
+    fun `kolejne wiadomosci z jednej rozmowy sa w historii osobno`() {
+        repository.postNotification(ania, show = true)
+        repository.postNotification(ania.copy(text = "Jesteś?"), show = true)
+        repository.postNotification(ania.copy(text = "Jesteś?"), show = true)
+        assertEquals(listOf("Jesteś?", "Hej"), repository.history.value.map { it.text })
+    }
+
+    @Test
+    fun `powiadomienia sprzed startu wyspy trafiaja do historii bez wyskakiwania`() {
+        repository.postNotification(ania.copy(timestamp = 2_000L), show = false)
+        repository.rememberNotification(bank.copy(timestamp = 1_000L))
+        repository.rememberNotification(bank.copy(timestamp = 1_000L))
+        assertEquals(listOf("1", "2"), historyKeys)
+        assertNull(state.notification)
+    }
+
+    @Test
+    fun `wyczyszczona historia nie wraca po restarcie`() {
+        repository.postNotification(ania, show = false)
+        repository.clearHistory()
+        restartProcess()
+        repository.rememberNotification(ania)
+        assertEquals(emptyList<String>(), historyKeys)
+    }
+
     // --- Znikanie ---
 
     @Test

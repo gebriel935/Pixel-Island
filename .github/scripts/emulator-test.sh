@@ -122,6 +122,12 @@ tap 295 136
 check "przycisk z powiadomienia działa" "wait_for 'sent kind=read' 12"
 send clear; sleep 2
 
+echo "== Powiadomienie wysłane drugi raz"
+send message; sleep 1; send repost; sleep 2
+tap 205 74; shot po-powtorce
+check "dotknięcie nadal otwiera treść" "resumed | grep -q $TEST"
+adb shell input keyevent KEYCODE_HOME; sleep 2; send clear; sleep 2
+
 echo "== Odkładanie i kilka powiadomień"
 active_key() { adb shell cmd notification list | grep "$TEST|$1|" | tr -d '\r ' | head -1; }
 # Osobna rozmowa, bo Android ukrywa też nowe wiadomości w odłożonej, a dalsze testy używają pierwszej.
@@ -356,6 +362,41 @@ check "telefon jest odblokowany" "! phone_locked"
 check "stan blokady nie zacina się" "wait_for is_open 6"
 adb logcat -d -s PixelIsland | grep -E "Blokada:|ekranu blokady" | tail -14
 phone_hides 1; adb shell locksettings clear --old 1234; send clear; sleep 2
+
+echo "== Bez systemowych dymków"
+# Dotyka elementu o podanym napisie (wyrażenie regularne).
+tap_text() {
+  adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1
+  local bounds
+  bounds=$(adb shell cat /sdcard/ui.xml | grep -oE "(text|content-desc)=\"($1)\"[^>]*bounds=\"[^\"]+\"" | head -1 | grep -oE "[0-9]+" | tail -4 | tr '\n' ' ')
+  [ -z "$bounds" ] && { echo "-- nie widać: $1"; return 1; }
+  set -- $bounds
+  adb shell input tap $((($1 + $3) / 2)) $((($2 + $4) / 2)); sleep 3
+}
+channel_importance() { adb shell dumpsys notification | grep -A400 "AppSettings: $TEST " | grep -m1 -oE "mId='tests'.*mImportance=[0-9]" | grep -oE "[0-9]$"; }
+# Czy Android rysuje teraz własny dymek.
+headsup() { adb shell dumpsys window windows | grep -A30 "NotificationShade}" | grep -m1 -oE "touchable region=SkRegion.*"; }
+adb shell input keyevent KEYCODE_HOME; sleep 1; send message; sleep 2; shot dymek-przed; echo "okno dymku przed: $(headsup)"; send clear
+echo "ważność przed: $(channel_importance)"
+adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 4
+adb shell input tap $((W * 3 / 8)) $((H - $(px 60))); sleep 3
+tap_text "Ukryj systemowe dymki" || adb shell input tap $((W / 2)) "$(px 470)"
+sleep 1; shot dymki-wyjasnienie
+tap_text "Dalej"; sleep 3; shot dymki-pytanie-systemu
+tap_text "Allow|ALLOW|Zezwól|OK"; sleep 3; shot dymki-wlaczone
+echo "zgoda: $(adb shell dumpsys companiondevice | grep -i pixelisland | head -2)"
+adb shell input keyevent KEYCODE_HOME; sleep 1
+send message; sleep 9; send clear; sleep 3
+echo "ważność po: $(channel_importance)"
+adb logcat -d -s PixelIsland | grep -iE "dymk" | tail -6
+check "dymek jest wyłączony, a dźwięk zostaje" "[ \"\$(channel_importance)\" = 3 ]"
+send message; sleep 2; shot dymek-po; echo "okno dymku po: $(headsup)"
+check "wyspa nadal pokazuje powiadomienie" "is_wide"
+sleep 6; send clear; sleep 2; shot kropka
+adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3
+tap_text "Ukryj systemowe dymki"; sleep 2; shot historia
+echo "ważność po wyłączeniu: $(channel_importance)"
+check "wyłączenie opcji przywraca dymki" "[ \"\$(channel_importance)\" = 4 ]"
 
 echo "== Muzyka do snu"
 # Zamiast czekać 15 minut przestawiamy zegar o 14 i ubijamy proces: po starcie zostaje mu minuta.

@@ -49,6 +49,11 @@ class SendReceiver : BroadcastReceiver() {
         when (kind) {
             "message" -> manager.notify(1, message(context))
             "later" -> manager.notify(8, message(context))
+            // To samo powiadomienie jeszcze raz, a stary odnośnik przestaje działać. Tak robi wiele komunikatorów.
+            "repost" -> {
+                open(context, "message").cancel()
+                manager.notify(1, message(context))
+            }
             "call" -> manager.notify(2, incomingCall(context))
             "missed" -> manager.notify(3, missedCall(context))
             "progress" -> manager.notify(4, progress(context))

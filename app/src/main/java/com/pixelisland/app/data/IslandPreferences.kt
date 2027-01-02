@@ -79,6 +79,7 @@ class IslandPreferences(context: Context) {
             unlock = prefs.getBoolean("unlock", d.unlock),
             secondIsland = prefs.getBoolean("secondIsland", d.secondIsland),
             holdToExpand = prefs.getBoolean("holdToExpand", d.holdToExpand),
+            hideSystemPopups = prefs.getBoolean("hideSystemPopups", d.hideSystemPopups),
         )
     }
 
@@ -106,6 +107,7 @@ class IslandPreferences(context: Context) {
             .putBoolean("unlock", value.unlock)
             .putBoolean("secondIsland", value.secondIsland)
             .putBoolean("holdToExpand", value.holdToExpand)
+            .putBoolean("hideSystemPopups", value.hideSystemPopups)
             .apply()
     }
 
@@ -179,6 +181,11 @@ class IslandPreferences(context: Context) {
         return if (end > 0L && total > 0L) end to total else null
     }
 
+    /** Kiedy użytkownik wyczyścił historię: starsze powiadomienia już do niej nie wracają. */
+    var historyClearedAt: Long
+        get() = prefs.getLong(KEY_HISTORY_CLEARED, 0L)
+        set(value) = prefs.edit().putLong(KEY_HISTORY_CLEARED, value).apply()
+
     /** Godzina uciszenia muzyki; 0, gdy nic nie jest ustawione. Też przeżywa restart procesu. */
     var musicSleepEnd: Long
         get() = prefs.getLong(KEY_MUSIC_SLEEP, 0L)
@@ -228,6 +235,9 @@ class IslandPreferences(context: Context) {
         const val KEY_MUTED = "mutedPackages"
         const val KEY_KNOWN_APPS = "knownPackages"
         private const val KEY_FAVORITES = "favoriteApps"
+        const val KEY_QUIETED_CHANNELS = "quietedChannels"
+        const val KEY_KEPT_CHANNELS = "keptChannels"
+        private const val KEY_HISTORY_CLEARED = "historyClearedAt"
         private const val KEY_HISTORY = "recent_notifications"
         private const val KEY_TIMER_END = "timerEndsAt"
         private const val KEY_TIMER_TOTAL = "timerTotalMs"

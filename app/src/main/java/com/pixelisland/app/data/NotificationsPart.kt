@@ -35,11 +35,8 @@ internal class NotificationsPart(private val store: IslandStore, private val liv
         if (!info.isSample) {
             rememberApp(info.packageName)
             if (options.keepHistory) {
-                // Bez obrazków i odnośników do starych rozmów: historia ma być lekka.
-                history.update { items ->
-                    (listOf(info) + items.filterNot { it.key == info.key }).take(HISTORY_LIMIT)
-                }
-                store.preferences.saveHistory(history.value)
+                // Każda wiadomość z rozmowy to osobny wpis, a cicha zmiana treści tylko poprawia poprzedni.
+                saveHistory(listOf(info) + history.value.filterNot { if (show) it.isSameAs(info) else it.key == info.key })
             }
         }
         if (!show) return
@@ -58,6 +55,24 @@ internal class NotificationsPart(private val store: IslandStore, private val liv
             else -> store.showPopup(IslandPopup.NOTIFICATION, 6_000L)
         }
     }
+
+    /** Powiadomienie, które przyszło, gdy wyspa nie działała: trafia do historii, ale nie wyskakuje. */
+    fun remember(info: NotificationInfo) {
+        val options = store.current.options
+        if (!options.notifications) return
+        rememberApp(info.packageName)
+        if (!options.keepHistory || info.timestamp <= store.preferences.historyClearedAt) return
+        if (history.value.any { it.isSameAs(info) }) return
+        saveHistory((history.value + info).sortedByDescending { it.timestamp })
+    }
+
+    private fun saveHistory(items: List<NotificationInfo>) {
+        history.value = items.take(HISTORY_LIMIT)
+        store.preferences.saveHistory(history.value)
+    }
+
+    private fun NotificationInfo.isSameAs(other: NotificationInfo): Boolean =
+        key == other.key && title == other.title && text == other.text
 
     /** Po kilku minutach wiadomość przestaje zasłaniać szybki panel. Nieotwarta czeka obok niego. */
     private fun expireLater(info: NotificationInfo) {
@@ -114,6 +129,7 @@ internal class NotificationsPart(private val store: IslandStore, private val liv
     fun clearHistory() {
         history.value = emptyList()
         store.preferences.saveHistory(emptyList())
+        store.preferences.historyClearedAt = System.currentTimeMillis()
     }
 
     fun setMuted(packageName: String, muted: Boolean) {

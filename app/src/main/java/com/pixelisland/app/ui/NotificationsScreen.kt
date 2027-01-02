@@ -1,6 +1,10 @@
 package com.pixelisland.app.ui
 
+import android.os.Build
 import android.text.format.DateUtils
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -19,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,10 +42,12 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.pixelisland.app.MediaNotificationListener
 import com.pixelisland.app.data.IslandRepository
 import com.pixelisland.app.model.IslandOptions
 import com.pixelisland.app.model.NotificationInfo
 import com.pixelisland.app.system.AppLookup
+import com.pixelisland.app.system.PopupConsent
 import com.pixelisland.app.system.openApp
 import com.pixelisland.app.system.sendFromIsland
 
@@ -108,11 +115,13 @@ fun NotificationsScreen(options: IslandOptions) {
                 )
             }
         }
-        itemsIndexed(history, key = { _, item -> "history:" + item.key }) { index, item ->
+        itemsIndexed(history, key = { _, item -> "history:" + listOf(item.key, item.title, item.text) }) { index, item ->
             Box(Modifier.padding(top = if (index == 0) 0.dp else 2.dp)) {
                 GroupRow(isFirst = index == 0, isLast = index == history.lastIndex) {
                     HistoryRow(item, apps) {
-                        if (item.contentIntent?.sendFromIsland(context) != true) context.openApp(item.packageName)
+                        val current = MediaNotificationListener.instance?.refreshed(item) ?: item
+                        if (current.contentIntent?.sendFromIsland(context) != true) context.openApp(item.packageName)
+                        IslandRepository.clearNotification(item.key)
                     }
                 }
             }
@@ -122,6 +131,7 @@ fun NotificationsScreen(options: IslandOptions) {
 
 @Composable
 private fun NotificationSwitches(options: IslandOptions) {
+    val changePopups = rememberPopupSwitch()
     val rows = buildList<@Composable () -> Unit> {
         add {
             SwitchRow("Pokazuj na wyspie", options.notifications, { on ->
@@ -139,6 +149,14 @@ private fun NotificationSwitches(options: IslandOptions) {
                     IslandRepository.updateOptions { it.copy(hideContentWhenLocked = on) }
                 }, "Gdy wyłączone, decydują ustawienia telefonu")
             }
+            if (PopupConsent.isSupported) {
+                add {
+                    SwitchRow(
+                        "Ukryj systemowe dymki", options.hideSystemPopups, changePopups,
+                        "Powiadomienie wyskakuje tylko na wyspie. Dźwięk i lista powiadomień zostają",
+                    )
+                }
+            }
             add {
                 SwitchRow("Zapisuj historię", options.keepHistory, { on ->
                     IslandRepository.updateOptions { it.copy(keepHistory = on) }
@@ -147,6 +165,50 @@ private fun NotificationSwitches(options: IslandOptions) {
         }
     }
     SettingsGroup(rows)
+}
+
+/** Przełącznik dymków. Przy pierwszym włączeniu tłumaczy, o co zapyta Android, i pokazuje jego pytanie. */
+@Composable
+private fun rememberPopupSwitch(): (Boolean) -> Unit {
+    val context = LocalContext.current
+    var explaining by remember { mutableStateOf(false) }
+    val askSystem = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {}
+
+    fun turn(on: Boolean) {
+        IslandRepository.updateOptions { it.copy(hideSystemPopups = on) }
+        MediaNotificationListener.instance?.syncPopups()
+    }
+
+    if (explaining) {
+        AlertDialog(
+            onDismissRequest = { explaining = false },
+            title = { Text("Dymki tylko na wyspie") },
+            text = {
+                Text(
+                    "Pixel Island wyłączy „Wyświetlaj na ekranie” w ustawieniach powiadomień innych aplikacji. " +
+                        "Dźwięk, wibracja i lista powiadomień zostają, a rozmowy i budziki się nie zmieniają. " +
+                        "Pierwszy dymek z każdej aplikacji może się jeszcze pokazać.\n\n" +
+                        "Android pozwala na to tylko aplikacjom z „urządzeniem towarzyszącym”, więc zaraz o nie zapyta. " +
+                        "Pixel Island nie łączy się przy tym z żadnym urządzeniem.\n\n" +
+                        "Zanim odinstalujesz Pixel Island, wyłącz ten przełącznik, żeby dymki wróciły.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    explaining = false
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        PopupConsent.request(
+                            context,
+                            onAsk = { askSystem.launch(IntentSenderRequest.Builder(it).build()) },
+                            onResult = { granted -> if (granted) turn(true) },
+                        )
+                    }
+                }) { Text("Dalej") }
+            },
+            dismissButton = { TextButton(onClick = { explaining = false }) { Text("Nie teraz") } },
+        )
+    }
+    return { on -> if (on && !PopupConsent.isGranted(context)) explaining = true else turn(on) }
 }
 
 @Composable
