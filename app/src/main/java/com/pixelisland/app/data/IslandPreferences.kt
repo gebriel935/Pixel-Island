@@ -179,6 +179,11 @@ class IslandPreferences(context: Context) {
         return if (end > 0L && total > 0L) end to total else null
     }
 
+    /** Godzina uciszenia muzyki; 0, gdy nic nie jest ustawione. Też przeżywa restart procesu. */
+    var musicSleepEnd: Long
+        get() = prefs.getLong(KEY_MUSIC_SLEEP, 0L)
+        set(value) = prefs.edit().putLong(KEY_MUSIC_SLEEP, value).apply()
+
     /**
      * Wersja 0.1.x zapisywała komplet wymiarów przy każdej zmianie, także nietkniętych. Usuwamy
      * te równe dawnym domyślnym, żeby zadziałały nowe. Własne położenie użytkownika zostaje.
@@ -226,6 +231,7 @@ class IslandPreferences(context: Context) {
         private const val KEY_HISTORY = "recent_notifications"
         private const val KEY_TIMER_END = "timerEndsAt"
         private const val KEY_TIMER_TOTAL = "timerTotalMs"
+        private const val KEY_MUSIC_SLEEP = "musicSleepEndsAt"
         private const val KEY_VERSION = "settingsVersion"
     }
 }

@@ -37,6 +37,9 @@ interface IslandActions {
     fun runAction(notification: NotificationInfo, action: NotificationAction) {}
     fun startReply() {}
     fun cancelReply() {}
+    fun startSnooze() {}
+    fun cancelSnooze() {}
+    fun snooze(notification: NotificationInfo, durationMs: Long) {}
     fun sendReply(notification: NotificationInfo, text: String) {}
     fun answer(call: CallInfo) {}
     fun decline(call: CallInfo) {}
@@ -50,6 +53,8 @@ interface IslandActions {
     fun previousTrack() {}
     fun seekTo(positionMs: Long) {}
     fun customMedia(actionId: String) {}
+    fun startMusicSleep(durationMs: Long) {}
+    fun stopMusicSleep() {}
     fun setTorch(on: Boolean) {}
     fun setTorchLevel(level: Int) {}
     fun takeScreenshot() {}
@@ -104,21 +109,29 @@ class SystemIslandActions(
             // Systemowe powiadomienie znika po otwarciu, tak jak po dotknięciu go na liście.
             MediaNotificationListener.instance?.cancelNotification(notification.key)
         }
-        finishNotification()
+        finishNotification(notification)
     }
 
     override fun runAction(notification: NotificationInfo, action: NotificationAction) {
         action.intent.sendFromIsland(context)
-        finishNotification()
+        finishNotification(notification)
     }
 
-    private fun finishNotification() {
-        repository.clearNotification()
+    private fun finishNotification(notification: NotificationInfo) {
+        repository.clearNotification(notification.key)
         repository.collapse()
     }
 
     override fun startReply() = repository.startReply()
     override fun cancelReply() = repository.cancelReply()
+    override fun startSnooze() = repository.startSnooze()
+    override fun cancelSnooze() = repository.cancelSnooze()
+
+    override fun snooze(notification: NotificationInfo, durationMs: Long) {
+        val done = notification.isSample ||
+            MediaNotificationListener.instance?.snooze(notification.key, durationMs) == true
+        repository.finishSnooze(notification.key, done)
+    }
 
     override fun sendReply(notification: NotificationInfo, text: String) {
         val message = text.trim()
@@ -175,6 +188,9 @@ class SystemIslandActions(
     override fun customMedia(actionId: String) {
         repository.mediaControls?.custom(actionId)
     }
+
+    override fun startMusicSleep(durationMs: Long) = repository.startMusicSleep(durationMs)
+    override fun stopMusicSleep() = repository.stopMusicSleep()
 
     override fun setTorch(on: Boolean) {
         repository.torchControls?.setOn(on)

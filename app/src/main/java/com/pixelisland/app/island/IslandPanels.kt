@@ -17,7 +17,9 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.pixelisland.app.model.IslandPanel
 import com.pixelisland.app.model.IslandState
+import com.pixelisland.app.model.notificationPages
 import com.pixelisland.app.model.panels
+import com.pixelisland.app.model.shownNotification
 
 /** Jedna rzecz naraz. Kropki na dole pokazują, że przesunięcie w bok prowadzi do kolejnych. */
 @Composable
@@ -35,8 +37,18 @@ internal fun ExpandedIsland(panel: IslandPanel, state: IslandState, width: Dp, a
             IslandPanel.QUICK -> QuickIsland(state, actions)
         }
         val available = state.panels()
-        if (available.size > 1 && !state.replying) {
-            PageDots(available.size, available.indexOf(panel), Modifier.align(Alignment.BottomCenter).padding(bottom = 7.dp))
+        // Każde powiadomienie to osobna strona, więc panel powiadomień ma tyle kropek, ile ich czeka.
+        val pages = state.notificationPages()
+        val extra = (pages.size - 1).coerceAtLeast(0)
+        val before = available.indexOf(panel)
+        val selected = when {
+            panel == IslandPanel.NOTIFICATION ->
+                before + pages.indexOfFirst { it.key == state.shownNotification()?.key }.coerceAtLeast(0)
+            before > available.indexOf(IslandPanel.NOTIFICATION) -> before + extra
+            else -> before
+        }
+        if (available.size + extra > 1 && !state.replying) {
+            PageDots(available.size + extra, selected, Modifier.align(Alignment.BottomCenter).padding(bottom = 7.dp))
         }
     }
 }

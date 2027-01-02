@@ -46,7 +46,9 @@ class MediaNotificationListener : NotificationListenerService() {
         instance = this
         sessions.start()
         // Po restarcie usługi odzyskujemy trwającą rozmowę i nawigację, ale nie pokazujemy starych wiadomości.
-        activeNotifications.orEmpty().forEach { handle(it, currentRanking, restoring = true) }
+        val active = activeNotifications.orEmpty()
+        IslandRepository.keepNotifications(active.map { it.key }.toSet())
+        active.forEach { handle(it, currentRanking, restoring = true) }
     }
 
     override fun onListenerDisconnected() {
@@ -62,6 +64,15 @@ class MediaNotificationListener : NotificationListenerService() {
     override fun onNotificationRemoved(sbn: StatusBarNotification) {
         filter.forget(sbn.key)
         IslandRepository.onNotificationRemoved(sbn.key)
+    }
+
+    /** Telefon sam chowa powiadomienie i sam je przywraca, także po restarcie. @return czy się udało */
+    fun snooze(key: String, durationMs: Long): Boolean = try {
+        snoozeNotification(key, durationMs)
+        true
+    } catch (e: SecurityException) {
+        Log.w(TAG, "Nie można odłożyć powiadomienia", e)
+        false
     }
 
     private fun handle(sbn: StatusBarNotification, ranking: RankingMap?, restoring: Boolean) {

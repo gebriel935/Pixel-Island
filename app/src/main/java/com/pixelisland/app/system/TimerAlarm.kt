@@ -14,6 +14,7 @@ import android.media.RingtoneManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.core.app.NotificationCompat
@@ -49,6 +50,13 @@ class TimerAlarm(private val context: Context) {
     fun cancelSchedule() {
         listener?.let(alarmManager::cancel)
         listener = null
+    }
+
+    /** Nie pozwala procesorowi zasnąć przez najwyżej [limitMs], także przy zgaszonym ekranie. */
+    fun stayAwake(limitMs: Long) {
+        context.getSystemService(PowerManager::class.java)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, ALARM_TAG)
+            .acquire(limitMs)
     }
 
     @SuppressLint("MissingPermission")

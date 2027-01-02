@@ -24,6 +24,11 @@
     <string name="reply">Odpowiedz</string>
     <string name="reply_to">Napisz do: %1$s</string>
     <string name="reply_sent">Wysłano</string>
+    <string name="snooze">Odłóż na później</string>
+    <string name="snoozed">Odłożono</string>
+    <string name="one_hour">1 godz.</string>
+    <string name="media_sleep">Muzyka do snu</string>
+    <string name="media_sleep_off">Wyłącz</string>
     <string name="send">Wyślij</string>
     <string name="cancel">Anuluj</string>
     <string name="second_island_description">Druga aktywność. Dotknij, aby otworzyć.</string>

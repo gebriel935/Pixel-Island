@@ -4,6 +4,8 @@ import com.pixelisland.app.model.IslandPanel
 import com.pixelisland.app.model.IslandPopup
 import com.pixelisland.app.model.LiveInfo
 import com.pixelisland.app.model.NotificationInfo
+import com.pixelisland.app.model.currentPanel
+import com.pixelisland.app.model.shownNotification
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -166,6 +168,101 @@ class NotificationsTest : RepositoryTest() {
         assertEquals("a", state.live?.key)
         repository.onNotificationRemoved("a")
         assertNull(state.live)
+    }
+
+    // --- Kilka powiadomień naraz ---
+
+    private val inboxKeys: List<String> get() = state.inbox.map { it.key }
+
+    @Test
+    fun `nieotwarte powiadomienia da sie przewijac od najnowszego`() {
+        repository.postNotification(ania, show = true)
+        repository.postNotification(bank, show = true)
+        repository.expand()
+        assertEquals("2", state.shownNotification()?.key)
+        repository.movePanel(-1)
+        assertEquals("1", state.shownNotification()?.key)
+        repository.movePanel(-1)
+        assertEquals("1", state.shownNotification()?.key)
+        repository.movePanel(1)
+        assertEquals("2", state.shownNotification()?.key)
+        repository.movePanel(1)
+        assertEquals(IslandPanel.QUICK, state.currentPanel())
+    }
+
+    @Test
+    fun `dawniejsze powiadomienia czekaja obok szybkiego panelu`() {
+        repository.postNotification(ania, show = true)
+        repository.postNotification(bank, show = true)
+        pass(180_000L)
+        repository.expand()
+        assertEquals(IslandPanel.QUICK, state.currentPanel())
+        repository.movePanel(-1)
+        assertEquals("2", state.shownNotification()?.key)
+        repository.movePanel(-1)
+        assertEquals("1", state.shownNotification()?.key)
+        repository.collapse()
+        pass(0L)
+        repository.expand()
+        assertEquals(IslandPanel.QUICK, state.currentPanel())
+        assertEquals(listOf("1", "2"), inboxKeys)
+    }
+
+    @Test
+    fun `otwarte usuniete i wyciszone powiadomienia znikaja z kolejki`() {
+        listOf(ania, bank, ania.copy(key = "3"), bank.copy(key = "4")).forEach { repository.postNotification(it, show = true) }
+        repository.clearNotification("2")
+        repository.onNotificationRemoved("3")
+        assertEquals(listOf("1", "4"), inboxKeys)
+        repository.setMuted("bank", muted = true)
+        assertEquals(listOf("1"), inboxKeys)
+        repository.keepNotifications(emptySet())
+        assertEquals(emptyList<String>(), inboxKeys)
+    }
+
+    @Test
+    fun `kolejka trzyma dziesiec najnowszych bez powtorek`() {
+        repeat(12) { repository.postNotification(ania.copy(key = "k$it"), show = true) }
+        repository.postNotification(ania.copy(key = "k5", text = "nowe"), show = true)
+        assertEquals(10, inboxKeys.size)
+        assertEquals("k5", inboxKeys.last())
+        assertEquals(1, inboxKeys.count { it == "k5" })
+    }
+
+    // --- Odkładanie ---
+
+    @Test
+    fun `odlozone powiadomienie znika a potem moze wrocic`() {
+        repository.postNotification(ania, show = true)
+        repository.startSnooze()
+        assertTrue(state.expanded && state.snoozing)
+        repository.finishSnooze("1", done = true)
+        assertFalse(state.expanded || state.snoozing)
+        assertEquals(IslandPopup.SNOOZED, state.popup)
+        assertEquals(emptyList<String>(), inboxKeys)
+        repository.onNotificationRemoved("1")
+        repository.postNotification(ania, show = true)
+        assertEquals(ania, state.notification)
+    }
+
+    @Test
+    fun `nieudane odlozenie zostawia powiadomienie`() {
+        repository.postNotification(ania, show = true)
+        repository.startSnooze()
+        repository.finishSnooze("1", done = false)
+        assertFalse(state.snoozing)
+        assertEquals(ania, state.notification)
+    }
+
+    @Test
+    fun `w trakcie odkladania powiadomienie sie nie podmienia`() {
+        repository.postNotification(ania, show = true)
+        repository.startSnooze()
+        repository.postNotification(bank, show = true)
+        assertEquals("1", state.shownNotification()?.key)
+        assertEquals(listOf("1", "2"), inboxKeys)
+        repository.onNotificationRemoved("1")
+        assertFalse(state.snoozing)
     }
 
     // --- Odpisywanie ---

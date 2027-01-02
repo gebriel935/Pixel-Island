@@ -10,6 +10,15 @@ interface MediaControls {
     fun previous()
     fun seekTo(positionMs: Long)
     fun custom(actionId: String)
+
+    /** To, co teraz gra, albo `null`, gdy jest cisza. */
+    fun playing(): PlayingMedia?
+}
+
+/** Jeden grający odtwarzacz: tyle, ile trzeba, żeby go łagodnie uciszyć. */
+interface PlayingMedia {
+    var volume: Int
+    fun pause()
 }
 
 /** Muzyka. */

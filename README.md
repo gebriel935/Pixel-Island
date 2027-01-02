@@ -14,6 +14,9 @@ Telefon docelowy: Google Pixel 9a. Minimalny system: Android 10.
 | Dotknięcie | otwiera panel, a na powiadomieniu otwiera rozmowę |
 | Dotknięcie obok albo przesunięcie w górę | zamyka panel |
 | Przesunięcie w bok | odrzuca powiadomienie, przy zwiniętej wyspie zmienia utwór, a w panelu przechodzi do kolejnej rzeczy |
+| Przesunięcie w bok na powiadomieniu w panelu | pokazuje starsze i nowsze nieotwarte powiadomienia (do 10) |
+| Zegar na powiadomieniu | odkłada je na 15 minut albo godzinę |
+| Księżyc w panelu muzyki | ścisza i zatrzymuje muzykę po 15, 30 lub 60 minutach |
 | Dotknięcie kółka obok | otwiera drugą aktywność |
 | Przytrzymanie | ustawienia, a na powiadomieniu cała treść |
 

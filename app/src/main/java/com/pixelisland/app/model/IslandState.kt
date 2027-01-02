@@ -15,6 +15,8 @@ data class IslandState(
     val panel: IslandPanel? = null,
     /** Trwa pisanie odpowiedzi, więc okno wyspy przejmuje klawiaturę. */
     val replying: Boolean = false,
+    /** Użytkownik wybiera, na jak długo odłożyć powiadomienie. */
+    val snoozing: Boolean = false,
     val popup: IslandPopup? = null,
     /** Widać ekran blokady. */
     val locked: Boolean = false,
@@ -30,7 +32,12 @@ data class IslandState(
     val torch: TorchInfo = TorchInfo(),
     val sound: SoundInfo = SoundInfo(),
     val headphones: HeadphonesInfo = HeadphonesInfo(),
+    /** Powiadomienie, które właśnie przyszło albo jest oglądane w panelu. */
     val notification: NotificationInfo? = null,
+    /** Nieotwarte powiadomienia, od najstarszego. */
+    val inbox: List<NotificationInfo> = emptyList(),
+    /** Kiedy uciszyć muzykę (SystemClock.elapsedRealtime) albo 0, gdy nic nie jest ustawione. */
+    val musicSleepAt: Long = 0L,
     val appearance: IslandAppearance = IslandAppearance(),
     val options: IslandOptions = IslandOptions(),
 ) {
@@ -45,6 +52,7 @@ data class IslandState(
 /** Krótkie komunikaty, które same znikają. */
 enum class IslandPopup {
     NOTIFICATION, NAVIGATION, HEADPHONES, CHARGING, LOW_BATTERY, UNLOCKED, SOUND_MODE, FOCUS, VOLUME, REPLY_SENT,
+    SNOOZED,
 }
 
 data class MediaInfo(

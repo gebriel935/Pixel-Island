@@ -116,6 +116,26 @@ tap 295 136
 check "przycisk z powiadomienia działa" "wait_for 'sent kind=read' 12"
 send clear; sleep 2
 
+echo "== Odkładanie i kilka powiadomień"
+active_message() { adb shell cmd notification list | grep "$TEST|1|" | tr -d '\r ' | head -1; }
+send message; sleep 2; KEY=$(active_message)
+tap 359 136; shot odloz-wybor
+check "zegar otwiera wybór czasu" "is_wide"
+tap 103 136; shot odlozono
+check "odłożone powiadomienie znika z telefonu" "wait_for '[ -z \"\$(active_message)\" ]' 8"
+echo "odłożone: $KEY"; adb shell dumpsys notification | grep -iA6 "snoozed notif" | head -12
+sleep 3
+adb shell "cmd notification unsnooze '$KEY'"
+check "po czasie wraca na wyspę" "wait_for is_wide 8"
+send clear; sleep 2
+send message; sleep 7; send missed; sleep 8
+tap_island; shot dwa-nowsze
+adb shell input swipe "$(px 120)" "$(px 50)" "$(px 330)" "$(px 50)" 200; sleep 3; shot dwa-starsze
+# Teraz na wierzchu jest starsza wiadomość od Ani, więc dotknięcie otwiera właśnie ją.
+tap 205 74; shot dwa-otwarte
+check "przesunięcie pokazuje starsze powiadomienie" "! adb shell cmd notification list | grep -q '$TEST|1|'"
+adb shell input keyevent KEYCODE_HOME; sleep 1; send clear; sleep 2
+
 echo "== Odpowiadanie z wyspy"
 send message; sleep 2
 tap 115 136; sleep 2; shot odpowiedz
@@ -322,8 +342,33 @@ check "stan blokady nie zacina się" "wait_for is_open 6"
 adb logcat -d -s PixelIsland | grep -E "Blokada:|ekranu blokady" | tail -14
 phone_hides 1; adb shell locksettings clear --old 1234; send clear; sleep 2
 
+echo "== Muzyka do snu"
+# Zamiast czekać 15 minut przestawiamy zegar o 14 i ubijamy proces: po starcie zostaje mu minuta.
+media_volume() { adb shell cmd media_session volume --stream 3 --get | grep -oE "volume is [0-9]+" | grep -oE "[0-9]+"; }
+adb shell input keyevent KEYCODE_HOME; set_volume 10; sleep 4
+send music; sleep 4; tap_island; tap 359 67; shot sen-wybor
+tap 86 220; shot sen-ustawiony; tap_outside
+if adb root >/dev/null 2>&1; then
+  sleep 4; adb wait-for-device
+  adb shell settings put global auto_time 0
+  # Czyścimy log, żeby nie pomylić tej pauzy z wcześniejszą, ale awarie sprzed czyszczenia zostają w pliku.
+  adb logcat -d > "$OUT/logcat-wczesniej.txt"; adb logcat -c
+  adb shell "date @$(($(adb shell date +%s | tr -d '\r') + 14 * 60))" >/dev/null
+  adb shell "kill -9 \$(pidof $PKG)"
+  check "po ubiciu procesu wyspa wraca" "wait_for island_exists 40"
+  for _ in $(seq 1 30); do sleep 3; echo -n "$(media_volume) "; sent "action=state:2" && break; done; echo
+  check "muzyka zatrzymuje się sama" "sent action=state:2"
+  adb logcat -d -s PixelIsland | grep "do snu"
+  check "przed zatrzymaniem robi się cicho" "logged 'do snu: zatrzymuję przy głośności 0'"
+  check "głośność wraca" "wait_for '[ \"\$(media_volume)\" = 10 ]' 8"
+else
+  echo "-- bez roota nie da się przestawić zegara, pomijam"
+fi
+send clear; sleep 2
+
 echo "== Awarie"
-adb logcat -d > "$OUT/logcat.txt"
+touch "$OUT/logcat-wczesniej.txt"
+{ cat "$OUT/logcat-wczesniej.txt"; adb logcat -d; } > "$OUT/logcat.txt"
 grep -A14 "FATAL EXCEPTION" "$OUT/logcat.txt" | grep -A14 "Process: $PKG" | head -40
 check "brak awarii aplikacji" "! grep -A3 'FATAL EXCEPTION' '$OUT/logcat.txt' | grep -q 'Process: $PKG'"
 
