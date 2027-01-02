@@ -1,6 +1,5 @@
 package com.pixelisland.app.island
 
-import android.os.SystemClock
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,23 +12,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.VolumeOff
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
-import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Headphones
-import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.Navigation
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,14 +33,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.pixelisland.app.R
-import com.pixelisland.app.logic.formatClock
-import com.pixelisland.app.logic.formatCountdown
 import com.pixelisland.app.model.IslandActivity
 import com.pixelisland.app.model.IslandPopup
 import com.pixelisland.app.model.IslandState
-import com.pixelisland.app.model.LiveInfo
 import com.pixelisland.app.model.RingerMode
-import com.pixelisland.app.system.fraction
 import kotlin.math.roundToInt
 
 /** Układ wszystkich wąskich stanów: treść po lewej, przerwa na aparat, treść po prawej. */
@@ -83,7 +72,7 @@ internal fun Label(text: String, color: Color = IslandColors.Text) {
 }
 
 @Composable
-private fun SmallIcon(icon: ImageVector, tint: Color, size: Dp = 20.dp) {
+internal fun SmallIcon(icon: ImageVector, tint: Color, size: Dp = 20.dp) {
     Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(size))
 }
 
@@ -98,104 +87,22 @@ private fun IconAndLabel(icon: ImageVector, tint: Color, text: String) {
 /** Zwinięta wyspa. W spoczynku jest pusta: to po prostu czarny kształt wokół aparatu. */
 @Composable
 internal fun CompactIsland(activity: IslandActivity?, state: IslandState, accent: Color) {
+    if (activity != null) {
+        // key: przy zmianie funkcji jej zapamiętany stan (np. zegar) zaczyna się od nowa.
+        key(activity) { activity.feature.Compact(state, accent) }
+        return
+    }
     val height = state.appearance.collapsedHeight.dp
-    val gap = state.appearance.cameraGap.dp
-    when (activity) {
-        null -> if (state.options.batteryWhenIdle) {
-            val color = batteryColor(state.battery.level, state.battery.isCharging)
-            CameraRow(
-                height, gap,
-                start = { BatteryGlyph(state.battery.level, color) },
-                end = { Label("${state.battery.level}%", color) },
-            )
-        } else {
-            Box(Modifier.fillMaxWidth().height(height))
-        }
-
-        IslandActivity.CALL -> {
-            val now by rememberNow(true, 500L, System::currentTimeMillis)
-            CameraRow(
-                height, gap,
-                start = { SmallIcon(Icons.Rounded.Call, IslandColors.Green) },
-                end = { Label(formatClock(state.call.durationAt(now)), IslandColors.Green) },
-            )
-        }
-
-        IslandActivity.NAVIGATION -> CameraRow(
-            height, gap,
-            start = {
-                Picture(state.navigation.maneuver, Icons.Rounded.Navigation, 23.dp, RoundedCornerShape(6.dp), tint = IslandColors.Blue)
-            },
-            end = { Label(state.navigation.distance.ifBlank { stringResource(R.string.navigation_short) }) },
+    if (state.options.batteryWhenIdle) {
+        val color = batteryColor(state.battery.level, state.battery.isCharging)
+        CameraRow(
+            height, state.appearance.cameraGap.dp,
+            start = { BatteryGlyph(state.battery.level, color) },
+            end = { Label("${state.battery.level}%", color) },
         )
-
-        IslandActivity.LIVE -> state.live?.let { live ->
-            CameraRow(
-                height, gap,
-                horizontalPadding = 8.dp,
-                start = { Picture(live.icon, Icons.Rounded.Apps, 23.dp, CircleShape) },
-                end = { LiveValue(live) },
-            )
-        }
-
-        IslandActivity.MEDIA -> CameraRow(
-            height, gap,
-            horizontalPadding = 7.dp,
-            start = {
-                Picture(state.media.artwork, Icons.Rounded.MusicNote, height - 12.dp, RoundedCornerShape(7.dp), tint = accent)
-            },
-            end = { PlayingBars(accent, Modifier.padding(end = 4.dp)) },
-        )
-
-        IslandActivity.TIMER -> CameraRow(
-            height, gap,
-            start = { TimerRing(state, 20.dp) },
-            end = {
-                val now by rememberNow(state.timer.isActive, 250L, SystemClock::elapsedRealtime)
-                Label(formatCountdown(state.timer.remainingAt(now)), IslandColors.Orange)
-            },
-        )
-
-        IslandActivity.STOPWATCH -> CameraRow(
-            height, gap,
-            start = { SmallIcon(Icons.Rounded.Timer, IslandColors.Yellow) },
-            end = {
-                val now by rememberNow(state.stopwatch.isRunning, 200L, SystemClock::elapsedRealtime)
-                Label(formatClock(state.stopwatch.elapsedAt(now)), IslandColors.Yellow)
-            },
-        )
-
-        IslandActivity.TORCH -> CameraRow(
-            height, gap,
-            start = { SmallIcon(Icons.Rounded.FlashlightOn, IslandColors.Text) },
-            end = {
-                if (state.torch.maxLevel > 1) {
-                    LevelBar(state.torch.fraction, IslandColors.Text, 30.dp)
-                } else {
-                    Box(Modifier.size(7.dp).clip(CircleShape).background(IslandColors.Text))
-                }
-            },
-        )
+    } else {
+        Box(Modifier.fillMaxWidth().height(height))
     }
-}
-
-/** Czas, krótki tekst albo pierścień postępu: to, co aplikacja podała. */
-@Composable
-private fun LiveValue(live: LiveInfo) {
-    when {
-        live.shortText.isNotBlank() -> Label(live.shortText)
-        live.hasClock -> {
-            val now by rememberNow(true, 500L, System::currentTimeMillis)
-            Label(formatClock(live.clockAt(now)))
-        }
-        live.progress != null -> ProgressRing(live.progress, IslandColors.Blue, 20.dp)
-    }
-}
-
-@Composable
-private fun TimerRing(state: IslandState, size: Dp) {
-    val now by rememberNow(state.timer.isActive, 500L, SystemClock::elapsedRealtime)
-    ProgressRing(state.timer.progressAt(now), IslandColors.Orange, size)
 }
 
 @Composable
@@ -205,26 +112,10 @@ internal fun LevelBar(level: Float, color: Color, width: Dp, modifier: Modifier 
     }
 }
 
-/** Druga aktywność w kółku obok wyspy: sam znak rozpoznawczy, bez tekstu. */
+/** Druga aktywność w kółku obok wyspy. */
 @Composable
 internal fun SecondIsland(activity: IslandActivity, state: IslandState, accent: Color) {
-    val inner = state.appearance.collapsedHeight.dp - 12.dp
-    when (activity) {
-        IslandActivity.CALL -> SmallIcon(Icons.Rounded.Call, IslandColors.Green)
-        IslandActivity.NAVIGATION ->
-            Picture(state.navigation.maneuver, Icons.Rounded.Navigation, inner, CircleShape, tint = IslandColors.Blue)
-        IslandActivity.LIVE -> state.live?.let { live ->
-            Box(contentAlignment = Alignment.Center) {
-                val ring = live.progress
-                Picture(live.icon, Icons.Rounded.Apps, if (ring == null) inner else inner - 7.dp, CircleShape)
-                if (ring != null) ProgressRing(ring, IslandColors.Blue, inner + 3.dp, width = 2.5.dp)
-            }
-        }
-        IslandActivity.MEDIA -> Picture(state.media.artwork, Icons.Rounded.MusicNote, inner, CircleShape, tint = accent)
-        IslandActivity.TIMER -> TimerRing(state, inner - 1.dp)
-        IslandActivity.STOPWATCH -> SmallIcon(Icons.Rounded.Timer, IslandColors.Yellow)
-        IslandActivity.TORCH -> SmallIcon(Icons.Rounded.FlashlightOn, IslandColors.Text)
-    }
+    key(activity) { activity.feature.Circle(state, accent, size = state.appearance.collapsedHeight.dp - 12.dp) }
 }
 
 internal fun batteryColor(level: Int, charging: Boolean): Color = when {
@@ -353,12 +244,10 @@ internal fun TimerFinishedIsland(state: IslandState) = ToastRow(
 internal fun compactWidth(activity: IslandActivity?, state: IslandState): Int {
     val idle = state.appearance.collapsedWidth
     val base = maxOf(idle, 96)
-    return when (activity) {
-        null -> if (state.options.batteryWhenIdle) base + 30 else idle
-        IslandActivity.MEDIA -> base + 46
-        IslandActivity.TORCH -> base + 40
-        IslandActivity.LIVE -> if (state.live?.shortText.isNullOrBlank() && state.live?.hasClock != true) base + 36 else base + 66
-        IslandActivity.CALL, IslandActivity.NAVIGATION, IslandActivity.TIMER, IslandActivity.STOPWATCH -> base + 62
+    return when {
+        activity != null -> base + activity.feature.extraWidth(state)
+        state.options.batteryWhenIdle -> base + 30
+        else -> idle
     }
 }
 

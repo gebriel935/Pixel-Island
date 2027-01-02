@@ -27,6 +27,10 @@
     <string name="send">Wyślij</string>
     <string name="cancel">Anuluj</string>
     <string name="second_island_description">Druga aktywność. Dotknij, aby otworzyć.</string>
+    <string name="call">Rozmowa</string>
+    <string name="navigation">Nawigacja</string>
+    <string name="live">Na żywo</string>
+    <string name="media">Muzyka</string>
     <string name="torch">Latarka</string>
     <string name="torch_on">Włączona</string>
     <string name="torch_off">Wyłączona</string>

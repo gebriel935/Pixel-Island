@@ -12,8 +12,8 @@ android {
         applicationId = "com.pixelisland.app"
         minSdk = 29
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.3.0"
+        versionCode = 10
+        versionName = "1.0.0-beta1"
     }
 
     signingConfigs {
@@ -58,6 +58,11 @@ android {
         compose = true
     }
 
+    testOptions {
+        // Testy części data/ działają na prawdziwym kodzie Androida (Robolectric), więc potrzebują zasobów aplikacji.
+        unitTests.isIncludeAndroidResources = true
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
@@ -82,4 +87,5 @@ dependencies {
     implementation("androidx.compose.material:material-icons-extended")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.14.1")
 }

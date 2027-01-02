@@ -63,13 +63,13 @@ app/src/main/java/com/pixelisland/app/
 ├── MediaNotificationListener    powiadomienia, rozmowy, nawigacja, odtwarzacze
 ├── model/    stan wyspy i zasada, co jest teraz najważniejsze
 ├── logic/    czysta logika z testami: filtr powiadomień, położenie, czas, kolor okładki
-├── data/     repozytorium stanu i zapis ustawień
+├── data/     repozytorium stanu (każda funkcja ma swój plik `*Part`) i zapis ustawień
 ├── system/   okno wyspy, zdarzenia telefonu, alarm, odtwarzacze
-├── island/   wygląd i animacja wyspy
+├── island/   wygląd i animacja wyspy (każda funkcja ma swój plik `*Feature`)
 └── ui/       ekran ustawień
 ```
 
-Nowa funkcja to zwykle: pole w `IslandState`, wpis w `IslandState.mode()` albo `compactContent()` i widok w `island/`.
+Nowa funkcja to zwykle: pole w `IslandState`, miejsce w `IslandRank`, część w `data/` i opis `IslandFeature` w `island/`.
 
 ## Znane ograniczenia
 
