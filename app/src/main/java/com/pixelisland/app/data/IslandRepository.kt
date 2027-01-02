@@ -2,6 +2,7 @@ package com.pixelisland.app.data
 
 import android.content.Context
 import android.os.SystemClock
+import androidx.annotation.VisibleForTesting
 import com.pixelisland.app.model.BatteryInfo
 import com.pixelisland.app.model.CallInfo
 import com.pixelisland.app.model.CallStatus
@@ -106,6 +107,14 @@ object IslandRepository {
 
     fun initialize(context: Context) {
         if (::preferences.isInitialized) return
+        load(context)
+    }
+
+    /** Wczytuje zapisany stan od zera, tak jak po starcie procesu. Osobno tylko po to, żeby testy mogły go powtórzyć. */
+    @VisibleForTesting
+    internal fun load(context: Context) {
+        listOf(popupJob, notificationJob, timerJob, sampleJob).forEach { it?.cancel() }
+        liveByKey.clear()
         preferences = IslandPreferences(context)
         alarm = TimerAlarm(context.applicationContext)
         _state.value = IslandState(
