@@ -1,0 +1,123 @@
+package com.pixelisland.app.data
+
+import com.pixelisland.app.model.CallInfo
+import com.pixelisland.app.model.IslandPanel
+import com.pixelisland.app.model.IslandPopup
+import com.pixelisland.app.model.NavigationInfo
+import com.pixelisland.app.model.NotificationInfo
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** Powiadomienia, odpisywanie, historia i wyciszone aplikacje. */
+internal class NotificationsPart(private val store: IslandStore, private val live: LivePart) {
+
+    val history = MutableStateFlow<List<NotificationInfo>>(emptyList())
+    val mutedPackages = MutableStateFlow<Set<String>>(emptySet())
+    val knownPackages = MutableStateFlow<Set<String>>(emptySet())
+
+    private var expiryJob: Job? = null
+
+    fun load() {
+        expiryJob?.cancel()
+        history.value = store.preferences.loadHistory()
+        mutedPackages.value = store.preferences.loadSet(IslandPreferences.KEY_MUTED)
+        knownPackages.value = store.preferences.loadSet(IslandPreferences.KEY_KNOWN_APPS)
+    }
+
+    fun post(info: NotificationInfo, show: Boolean) {
+        val options = store.current.options
+        if (!options.notifications) return
+        if (!info.isSample) {
+            rememberApp(info.packageName)
+            if (options.keepHistory) {
+                // Bez obrazków i odnośników do starych rozmów: historia ma być lekka.
+                history.update { items ->
+                    (listOf(info) + items.filterNot { it.key == info.key }).take(HISTORY_LIMIT)
+                }
+                store.preferences.saveHistory(history.value)
+            }
+        }
+        if (!show) return
+        // W trakcie pisania nie podmieniamy rozmowy, bo odpowiedź trafiłaby do kogoś innego.
+        if (store.current.replying && store.current.notification?.key != info.key) return
+        store.update { it.copy(notification = info) }
+        expireLater(info)
+        when {
+            store.current.expanded -> Unit
+            options.expandOnNotification -> store.expand(IslandPanel.NOTIFICATION)
+            else -> store.showPopup(IslandPopup.NOTIFICATION, 6_000L)
+        }
+    }
+
+    /** Po kilku minutach wiadomość zostaje już tylko w historii i nie zasłania szybkiego panelu. */
+    private fun expireLater(info: NotificationInfo) {
+        expiryJob?.cancel()
+        expiryJob = store.scope.launch {
+            delay(LIFETIME_MS)
+            store.state.first { !it.expanded }
+            if (store.current.notification === info) clear()
+        }
+    }
+
+    /** Rozmowy, nawigacja i aktywności na żywo też pochodzą z powiadomień, więc znikają razem z nimi. */
+    fun onRemoved(key: String) {
+        live.remove(key)
+        // Nie zabieramy pola odpowiedzi w trakcie pisania, nawet gdy powiadomienie zniknie z listy.
+        if (store.current.replying && store.current.notification?.key == key) return
+        store.update {
+            it.copy(
+                notification = it.notification?.takeUnless { shown -> shown.key == key },
+                call = if (it.call.key == key) CallInfo() else it.call,
+                navigation = if (it.navigation.key == key) NavigationInfo() else it.navigation,
+            )
+        }
+        if (store.current.popup == IslandPopup.NOTIFICATION && store.current.notification == null) store.dismissPopup()
+    }
+
+    fun clear() {
+        store.update { it.copy(notification = null) }
+        if (store.current.popup == IslandPopup.NOTIFICATION) store.dismissPopup()
+    }
+
+    fun clearHistory() {
+        history.value = emptyList()
+        store.preferences.saveHistory(emptyList())
+    }
+
+    fun setMuted(packageName: String, muted: Boolean) {
+        mutedPackages.update { if (muted) it + packageName else it - packageName }
+        store.preferences.saveSet(IslandPreferences.KEY_MUTED, mutedPackages.value)
+        if (muted && store.current.notification?.packageName == packageName) clear()
+    }
+
+    private fun rememberApp(packageName: String) {
+        if (packageName.isBlank() || packageName in knownPackages.value) return
+        knownPackages.update { it + packageName }
+        store.preferences.saveSet(IslandPreferences.KEY_KNOWN_APPS, knownPackages.value)
+    }
+
+    // --- Odpisywanie ---
+
+    fun startReply() = store.update {
+        if (it.notification?.canReply != true) return@update it
+        it.copy(expanded = true, panel = IslandPanel.NOTIFICATION, popup = null, replying = true)
+    }
+
+    fun cancelReply() = store.update { it.copy(replying = false) }
+
+    fun finishReply(sent: Boolean) {
+        if (!sent) return cancelReply()
+        store.collapse()
+        store.update { it.copy(notification = null) }
+        store.showPopup(IslandPopup.REPLY_SENT, 1_800L)
+    }
+
+    private companion object {
+        const val HISTORY_LIMIT = 50
+        const val LIFETIME_MS = 3 * 60_000L
+    }
+}
