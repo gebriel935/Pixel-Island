@@ -124,9 +124,6 @@ check "zegar otwiera wybór czasu" "is_wide"
 tap 103 136; shot odlozono
 check "odłożone powiadomienie znika z telefonu" "wait_for '[ -z \"\$(active_message)\" ]' 8"
 echo "odłożone: $KEY"; adb shell dumpsys notification | grep -iA6 "snoozed notif" | head -12
-sleep 3
-adb shell "cmd notification unsnooze '$KEY'"
-check "po czasie wraca na wyspę" "wait_for is_wide 8"
 send clear; sleep 2
 send message; sleep 7; send missed; sleep 8
 tap_island; shot dwa-nowsze
@@ -348,19 +345,32 @@ media_volume() { adb shell cmd media_session volume --stream 3 --get | grep -oE 
 adb shell input keyevent KEYCODE_HOME; set_volume 10; sleep 4
 send music; sleep 4; tap_island; tap 359 67; shot sen-wybor
 tap 86 220; shot sen-ustawiony; tap_outside
+VOLUME_BEFORE=$(media_volume)
+# Zegar o podaną liczbę minut do przodu.
+skip_minutes() { adb shell "date @$(($(adb shell date +%s | tr -d '\r') + $1 * 60))" >/dev/null; }
 if adb root >/dev/null 2>&1; then
   sleep 4; adb wait-for-device
   adb shell settings put global auto_time 0
   # Czyścimy log, żeby nie pomylić tej pauzy z wcześniejszą, ale awarie sprzed czyszczenia zostają w pliku.
   adb logcat -d > "$OUT/logcat-wczesniej.txt"; adb logcat -c
-  adb shell "date @$(($(adb shell date +%s | tr -d '\r') + 14 * 60))" >/dev/null
+  skip_minutes 14
   adb shell "kill -9 \$(pidof $PKG)"
   check "po ubiciu procesu wyspa wraca" "wait_for island_exists 40"
   for _ in $(seq 1 30); do sleep 3; echo -n "$(media_volume) "; sent "action=state:2" && break; done; echo
   check "muzyka zatrzymuje się sama" "sent action=state:2"
   adb logcat -d -s PixelIsland | grep "do snu"
   check "przed zatrzymaniem robi się cicho" "logged 'do snu: zatrzymuję przy głośności 0'"
-  check "głośność wraca" "wait_for '[ \"\$(media_volume)\" = 10 ]' 8"
+  check "głośność wraca" "wait_for '[ \"\$(media_volume)\" = $VOLUME_BEFORE ]' 8"
+  echo "== Odłożone powiadomienie wraca po 15 minutach"
+  # Powłoka nie może sama przywrócić powiadomienia, więc tu też przestawiamy zegar.
+  send clear; sleep 3; send message; sleep 2
+  tap 359 136; tap 103 136
+  check "odłożone znika" "wait_for '[ -z \"\$(active_message)\" ]' 8"
+  sleep 4
+  check "wyspa jest zwinięta" "wait_for is_collapsed 8"
+  skip_minutes 16
+  check "po czasie wraca na wyspę" "wait_for is_wide 40"
+  shot odlozone-wrocilo
 else
   echo "-- bez roota nie da się przestawić zegara, pomijam"
 fi
