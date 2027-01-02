@@ -27,6 +27,7 @@ class SystemEventsMonitor(
     private val audio = context.getSystemService(AudioManager::class.java)
     private val torch = TorchMonitor(context)
     private val sound = SoundMonitor(context)
+    private val calendar = CalendarMonitor(context)
     private var batteryKnown = false
 
     private val systemReceiver = object : BroadcastReceiver() {
@@ -37,6 +38,8 @@ class SystemEventsMonitor(
                 Intent.ACTION_SCREEN_ON -> {
                     LockMonitor.refresh(context)
                     onScreenChanged(true)
+                    // Odliczanie stoi, gdy telefon śpi.
+                    calendar.refresh()
                 }
                 Intent.ACTION_USER_PRESENT -> LockMonitor.refresh(context)
             }
@@ -75,11 +78,13 @@ class SystemEventsMonitor(
         audio.registerAudioDeviceCallback(audioCallback, null)
         torch.start()
         sound.start()
+        calendar.start()
     }
 
     fun stop() {
         torch.stop()
         sound.stop()
+        calendar.stop()
         context.unregisterReceiver(systemReceiver)
         context.unregisterReceiver(headsetBatteryReceiver)
         audio.unregisterAudioDeviceCallback(audioCallback)

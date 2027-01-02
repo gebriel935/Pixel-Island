@@ -123,7 +123,7 @@ class IslandLogicTest {
 
     @Test
     fun `druga aktywnosc trafia do kolka tylko przy zwinietej wyspie`() {
-        val both = IslandState(media = music, timer = timer)
+        val both = IslandState(media = music, timers = listOf(timer))
         assertEquals(IslandActivity.TIMER, both.secondActivity())
         assertNull(both.copy(expanded = true).secondActivity())
         assertNull(both.copy(popup = IslandPopup.VOLUME).secondActivity())
@@ -141,9 +141,9 @@ class IslandLogicTest {
 
     @Test
     fun `panel ktory zniknal ustepuje pierwszemu dostepnemu`() {
-        val state = IslandState(expanded = true, panel = IslandPanel.TIMER, media = music, timer = timer)
+        val state = IslandState(expanded = true, panel = IslandPanel.TIMER, media = music, timers = listOf(timer))
         assertEquals(IslandPanel.TIMER, state.currentPanel())
-        assertEquals(IslandPanel.MEDIA, state.copy(timer = TimerInfo()).currentPanel())
+        assertEquals(IslandPanel.MEDIA, state.copy(timers = emptyList()).currentPanel())
         assertEquals(IslandPanel.QUICK, IslandState(expanded = true, panel = IslandPanel.TIMER).currentPanel())
     }
 

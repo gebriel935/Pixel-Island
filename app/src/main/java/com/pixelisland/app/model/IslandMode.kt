@@ -1,10 +1,10 @@
 package com.pixelisland.app.model
 
 /** Rzeczy, które trwają i mogą zająć zwiniętą wyspę albo kółko obok niej. */
-enum class IslandActivity { CALL, NAVIGATION, LIVE, MEDIA, TIMER, STOPWATCH, TORCH }
+enum class IslandActivity { CALL, NAVIGATION, LIVE, MEDIA, TIMER, CALENDAR, STOPWATCH, TORCH }
 
 /** Panele otwartej wyspy. Każdy pokazuje jedną rzecz; przesunięcie w bok przechodzi do następnego. */
-enum class IslandPanel { CALL, NAVIGATION, LIVE, MEDIA, TIMER, STOPWATCH, TORCH, NOTIFICATION, QUICK }
+enum class IslandPanel { CALL, NAVIGATION, LIVE, MEDIA, TIMER, CALENDAR, STOPWATCH, TORCH, NOTIFICATION, QUICK, REMINDER }
 
 /** Co w danej chwili rysuje wyspa. [key] rozróżnia treści, między którymi robimy przejście. */
 sealed class IslandMode(val key: String) {
@@ -39,7 +39,8 @@ enum class IslandRank(val activity: IslandActivity, val isActive: (IslandState) 
     NAVIGATION(IslandActivity.NAVIGATION, { it.navigation.isActive }),
     LIVE(IslandActivity.LIVE, { it.live?.isPromoted == true }),
     MEDIA(IslandActivity.MEDIA, { it.media.isActive && it.media.isPlaying }),
-    TIMER(IslandActivity.TIMER, { it.timer.isActive }),
+    TIMER(IslandActivity.TIMER, { state -> state.timers.any { it.isActive } }),
+    CALENDAR(IslandActivity.CALENDAR, { it.calendar.isActive }),
     STOPWATCH(IslandActivity.STOPWATCH, { it.stopwatch.isActive }),
     DOWNLOAD(IslandActivity.LIVE, { it.live?.isPromoted == false }),
     TORCH(IslandActivity.TORCH, { it.torch.isOn && it.options.torch }),
@@ -58,11 +59,15 @@ fun IslandActivity.panel(): IslandPanel = when (this) {
     IslandActivity.LIVE -> IslandPanel.LIVE
     IslandActivity.MEDIA -> IslandPanel.MEDIA
     IslandActivity.TIMER -> IslandPanel.TIMER
+    IslandActivity.CALENDAR -> IslandPanel.CALENDAR
     IslandActivity.STOPWATCH -> IslandPanel.STOPWATCH
     IslandActivity.TORCH -> IslandPanel.TORCH
 }
 
-/** Panele dostępne w otwartej wyspie. Szybki panel jest zawsze ostatni, więc lista nigdy nie jest pusta. */
+/**
+ * Panele dostępne w otwartej wyspie. Szybki panel jest zawsze, więc lista nigdy nie jest pusta.
+ * Za nim jest najwyżej pisanie przypomnienia, które z niego wychodzi i samo znika po zamknięciu.
+ */
 fun IslandState.panels(): List<IslandPanel> = buildList {
     if (call.isIncoming) add(IslandPanel.CALL)
     activities().forEach { add(it.panel()) }
@@ -70,6 +75,7 @@ fun IslandState.panels(): List<IslandPanel> = buildList {
     // Wstrzymana muzyka nie zajmuje zwiniętej wyspy, ale można ją wznowić z panelu.
     if (media.isActive && !media.isPlaying) add(IslandPanel.MEDIA)
     add(IslandPanel.QUICK)
+    if (panel == IslandPanel.REMINDER) add(IslandPanel.REMINDER)
 }
 
 fun IslandState.currentPanel(): IslandPanel {

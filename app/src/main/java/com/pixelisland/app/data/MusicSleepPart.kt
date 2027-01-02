@@ -37,7 +37,7 @@ internal class MusicSleepPart(private val store: IslandStore, private val media:
         store.update { it.copy(musicSleepAt = deadline) }
         store.preferences.musicSleepEnd = System.currentTimeMillis() + durationMs
         // Tak jak w minutniku: alarm budzi telefon, a korutyna jest dokładniejsza, gdy ekran świeci.
-        alarm.schedule(deadline, ::fallAsleep)
+        alarm.schedule(deadline)
         job = store.scope.launch {
             delay(durationMs)
             fallAsleep()
@@ -56,6 +56,11 @@ internal class MusicSleepPart(private val store: IslandStore, private val media:
         alarm.cancelSchedule()
         store.update { it.copy(musicSleepAt = 0L) }
         store.preferences.musicSleepEnd = 0L
+    }
+
+    fun onAlarm() {
+        // Alarm systemu potrafi przyjść chwilę po odwołaniu, więc pora musi się zgadzać.
+        if (SystemClock.elapsedRealtime() >= store.current.musicSleepAt) fallAsleep()
     }
 
     private fun fallAsleep() {

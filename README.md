@@ -22,6 +22,13 @@ Telefon docelowy: Google Pixel 9a. Minimalny system: Android 10.
 
 W ustawieniach można włączyć „Przytrzymaj, aby rozwinąć”: wtedy dotknięcie otwiera aplikację, jak w iPhonie.
 
+## Czas
+
+- **Minutniki:** do pięciu naraz, każdy może mieć nazwę. Na wyspie widać ten, który skończy się pierwszy.
+- **Przypomnienia:** kafelek minutnika → „Napisz przypomnienie”, treść i pora. O tej porze przychodzi zwykłe powiadomienie.
+- **Kalendarz:** po włączeniu w zakładce Czas wyspa odlicza na 15 minut przed wydarzeniem. Wymaga zgody na kalendarz;
+  aplikacja tylko go czyta.
+
 ## Pierwsze uruchomienie
 
 1. **Wyspa przy aparacie**: włącz Pixel Island w ustawieniach ułatwień dostępu. Android pozwala rysować nad paskiem

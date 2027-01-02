@@ -1,14 +1,17 @@
 package com.pixelisland.app.island
 
 import android.app.PendingIntent
+import android.content.ContentUris
 import android.content.Context
 import android.content.Intent
 import android.os.Handler
 import android.os.Looper
+import android.provider.CalendarContract
 import com.pixelisland.app.IslandAccessibilityService
 import com.pixelisland.app.MainActivity
 import com.pixelisland.app.MediaNotificationListener
 import com.pixelisland.app.data.IslandRepository
+import com.pixelisland.app.model.CalendarInfo
 import com.pixelisland.app.model.CallInfo
 import com.pixelisland.app.model.IslandActivity
 import com.pixelisland.app.model.IslandPanel
@@ -17,6 +20,7 @@ import com.pixelisland.app.model.LiveInfo
 import com.pixelisland.app.model.NavigationInfo
 import com.pixelisland.app.model.NotificationAction
 import com.pixelisland.app.model.NotificationInfo
+import com.pixelisland.app.system.ReminderNotifier
 import com.pixelisland.app.system.openActivity
 import com.pixelisland.app.system.openApp
 import com.pixelisland.app.system.send
@@ -60,9 +64,13 @@ interface IslandActions {
     fun takeScreenshot() {}
     fun lockScreen() {}
     fun startTimer(durationMs: Long) {}
-    fun addMinute() {}
-    fun toggleTimer() {}
-    fun stopTimer() {}
+    fun addMinute(timerId: Int) {}
+    fun toggleTimer(timerId: Int) {}
+    fun stopTimer(timerId: Int) {}
+    fun startReminder() {}
+    fun cancelReminder() {}
+    fun addReminder(text: String, at: Long) {}
+    fun openEvent(event: CalendarInfo) {}
     fun toggleStopwatch() {}
     fun recordLap() {}
     fun resetStopwatch() {}
@@ -96,6 +104,7 @@ class SystemIslandActions(
             IslandActivity.NAVIGATION -> openNavigation(state.navigation)
             IslandActivity.LIVE -> state.live?.let(::openLive)
             IslandActivity.MEDIA -> openApp(state.media.packageName)
+            IslandActivity.CALENDAR -> openEvent(state.calendar)
             IslandActivity.TIMER, IslandActivity.STOPWATCH -> openScreen(MainActivity.TAB_CLOCK)
             // Latarka nie ma własnej aplikacji, więc pokazujemy jej panel.
             IslandActivity.TORCH -> expand(IslandPanel.TORCH)
@@ -134,6 +143,9 @@ class SystemIslandActions(
 
     override fun snooze(notification: NotificationInfo, durationMs: Long) {
         val done = notification.isSample ||
+            // Tego przypomnienia telefon nie zna, więc odkładamy je sami.
+            notification.key.startsWith(ReminderNotifier.ISLAND_KEY) &&
+            repository.addReminder(notification.title, System.currentTimeMillis() + durationMs) ||
             MediaNotificationListener.instance?.snooze(notification.key, durationMs) == true
         repository.finishSnooze(notification.key, done)
     }
@@ -221,9 +233,26 @@ class SystemIslandActions(
         repository.expand(IslandPanel.TIMER)
     }
 
-    override fun addMinute() = repository.addToTimer(60_000L)
-    override fun toggleTimer() = repository.toggleTimer()
-    override fun stopTimer() = repository.stopTimer()
+    override fun addMinute(timerId: Int) = repository.addToTimer(60_000L, timerId)
+    override fun toggleTimer(timerId: Int) = repository.toggleTimer(timerId)
+    override fun stopTimer(timerId: Int) = repository.stopTimer(timerId)
+
+    override fun startReminder() = repository.startReminder()
+    override fun cancelReminder() = repository.expand(IslandPanel.QUICK)
+
+    override fun addReminder(text: String, at: Long) {
+        if (repository.addReminder(text, at)) repository.confirmReminder()
+    }
+
+    override fun openEvent(event: CalendarInfo) {
+        val uri = ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, event.eventId)
+        repository.collapse()
+        context.openActivity(
+            Intent(Intent.ACTION_VIEW, uri)
+                .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, event.beginAt)
+                .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, event.endAt),
+        )
+    }
 
     override fun toggleStopwatch() {
         val starting = !repository.state.value.stopwatch.isActive

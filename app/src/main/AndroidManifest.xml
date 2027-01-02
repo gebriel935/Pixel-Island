@@ -11,6 +11,9 @@
         android:name="android.permission.SCHEDULE_EXACT_ALARM"
         android:maxSdkVersion="32" />
 
+    <!-- Odliczanie do wydarzenia (opcjonalne, pytamy dopiero przy włączaniu) -->
+    <uses-permission android:name="android.permission.READ_CALENDAR" />
+
     <!-- Stan baterii słuchawek (opcjonalne) -->
     <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
     <uses-permission
@@ -116,6 +119,14 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
+
+        <receiver
+            android:name=".system.AlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".system.ReminderDoneReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".system.TimerActionReceiver"

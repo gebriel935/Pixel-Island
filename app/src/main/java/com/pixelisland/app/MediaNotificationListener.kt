@@ -27,6 +27,7 @@ import com.pixelisland.app.system.AppLookup
 import com.pixelisland.app.system.LockMonitor
 import com.pixelisland.app.system.MediaSessions
 import com.pixelisland.app.system.PopupSilencer
+import com.pixelisland.app.system.ReminderNotifier
 import com.pixelisland.app.system.toSmallBitmap
 
 /**
@@ -103,8 +104,9 @@ class MediaNotificationListener : NotificationListenerService() {
     }
 
     private fun handle(sbn: StatusBarNotification, ranking: RankingMap?, restoring: Boolean) {
-        if (sbn.packageName == packageName) return
         val notification = sbn.notification ?: return
+        // Z własnych powiadomień na wyspę trafiają tylko przypomnienia; alarm minutnika ma tam osobne miejsce.
+        if (sbn.packageName == packageName && notification.channelId != ReminderNotifier.CHANNEL_ID) return
         when {
             isCall(sbn, notification) -> IslandRepository.setCall(readCall(sbn, notification))
             isNavigation(sbn, notification) -> readNavigation(sbn, notification)?.let(IslandRepository::setNavigation)

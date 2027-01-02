@@ -401,6 +401,34 @@ tap_text "Ukryj systemowe dymki"; sleep 2; shot historia
 echo "ważność po wyłączeniu: $(channel_importance)"
 check "wyłączenie opcji przywraca dymki" "[ \"\$(channel_importance)\" = 4 ]"
 
+echo "== Kilka minutników"
+adb shell input keyevent KEYCODE_HOME; sleep 2
+open_quick; tap $TILE_TIMER 81; tap 250 161; tap_outside
+open_quick; tap $TILE_TIMER 81; tap 160 161; shot dwa-minutniki; tap_outside
+open_clock() { adb shell am start -W -n $PKG/.MainActivity --es tab CLOCK >/dev/null; sleep 4; }
+timers_count() { adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb shell cat /sdcard/ui.xml | grep -oE 'text="Anuluj"' | wc -l; }
+open_clock; shot czas-dwa-minutniki
+check "dwa minutniki działają obok siebie" "[ \$(timers_count) = 2 ]"
+tap_text "Anuluj"; tap_text "Anuluj"
+check "oba da się usunąć" "[ \$(timers_count) = 0 ]"
+
+echo "== Kalendarz"
+CAL="content://com.android.calendar"
+adb shell "content insert --uri '$CAL/calendars?caller_is_syncadapter=true&account_name=test&account_type=LOCAL' --bind account_name:s:test --bind account_type:s:LOCAL --bind name:s:test --bind calendar_displayName:s:test --bind calendar_access_level:i:700 --bind ownerAccount:s:test --bind visible:i:1 --bind sync_events:i:1 --bind calendar_color:i:255"
+CAL_ID=$(adb shell "content query --uri $CAL/calendars --projection _id --where \"account_name='test'\"" | grep -oE "_id=[0-9]+" | head -1 | cut -d= -f2)
+START=$((($(adb shell date +%s | tr -d '\r') + 600) * 1000))
+adb shell "content insert --uri $CAL/events --bind calendar_id:i:$CAL_ID --bind title:s:Dentysta --bind eventLocation:s:Rynek --bind dtstart:l:$START --bind dtend:l:$((START + 1800000)) --bind eventTimezone:s:UTC"
+echo "kalendarz $CAL_ID: $(adb shell "content query --uri $CAL/events --projection title:dtstart" | tail -1)"
+adb shell input swipe $((W / 2)) $((H * 3 / 4)) $((W / 2)) $((H / 4)) 600; sleep 2
+tap_text "Najbliższe wydarzenie"; shot kalendarz-zgoda
+tap_text "Allow|ALLOW"; shot kalendarz-wlaczony
+adb shell input keyevent KEYCODE_HOME; sleep 3; shot kalendarz-odliczanie
+check "wyspa odlicza do wydarzenia" "wait_for is_grown 10"
+tap_island; shot kalendarz-panel; tap_outside
+open_quick; shot kalendarz-szybki-panel; tap_outside
+adb shell "content delete --uri $CAL/events --where \"title='Dentysta'\""
+check "usunięte wydarzenie znika z wyspy" "wait_for is_collapsed 15"
+
 echo "== Muzyka do snu"
 # Zamiast czekać 15 minut przestawiamy zegar o 14 i ubijamy proces: po starcie zostaje mu minuta.
 media_volume() { adb shell cmd media_session volume --stream 3 --get | grep -oE "volume is [0-9]+" | grep -oE "[0-9]+"; }
@@ -433,6 +461,19 @@ if adb root >/dev/null 2>&1; then
   skip_minutes 16
   check "po czasie wraca na wyspę" "wait_for is_wide 40"
   shot odlozone-wrocilo
+  echo "== Przypomnienie z wyspy"
+  send clear; sleep 8
+  open_quick; tap $TILE_TIMER 81; shot przypomnienie-przycisk
+  tap 205 213
+  check "pisanie przypomnienia otwiera klawiaturę" "wait_for keyboard_shown 15"
+  adb shell input text Kawa; sleep 2; shot przypomnienie-pisanie
+  tap 65 126; shot przypomnienie-zapisane
+  reminder_planned() { adb shell dumpsys alarm | grep -q "walarm\*:REMINDER"; }
+  check "przypomnienie jest zaplanowane" "wait_for reminder_planned 5"
+  sleep 3; skip_minutes 11
+  check "o wybranej porze przychodzi na wyspę" "wait_for is_wide 40"
+  shot przypomnienie-przyszlo
+  check "przypomnienie jest na liście telefonu" "adb shell cmd notification list | grep -q '$PKG|.*|reminder|'"
 else
   echo "-- bez roota nie da się przestawić zegara, pomijam"
 fi

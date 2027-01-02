@@ -41,6 +41,7 @@ internal val IslandActivity.feature: IslandFeature
         IslandActivity.LIVE -> LiveFeature
         IslandActivity.MEDIA -> MediaFeature
         IslandActivity.TIMER -> TimerFeature
+        IslandActivity.CALENDAR -> CalendarFeature
         IslandActivity.STOPWATCH -> StopwatchFeature
         IslandActivity.TORCH -> TorchFeature
     }

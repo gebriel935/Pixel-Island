@@ -31,10 +31,12 @@ internal fun ExpandedIsland(panel: IslandPanel, state: IslandState, width: Dp, a
             IslandPanel.LIVE -> LiveFeature.Panel(state, width, accent, actions)
             IslandPanel.MEDIA -> MediaFeature.Panel(state, width, accent, actions)
             IslandPanel.TIMER -> TimerFeature.Panel(state, width, accent, actions)
+            IslandPanel.CALENDAR -> CalendarFeature.Panel(state, width, accent, actions)
             IslandPanel.STOPWATCH -> StopwatchFeature.Panel(state, width, accent, actions)
             IslandPanel.TORCH -> TorchFeature.Panel(state, width, accent, actions)
             IslandPanel.NOTIFICATION -> NotificationPanel(state, width, actions)
             IslandPanel.QUICK -> QuickIsland(state, actions)
+            IslandPanel.REMINDER -> ReminderPanel(state, actions)
         }
         val available = state.panels()
         // Każde powiadomienie to osobna strona, więc panel powiadomień ma tyle kropek, ile ich czeka.

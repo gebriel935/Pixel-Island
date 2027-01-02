@@ -2,6 +2,7 @@ package com.pixelisland.app.data
 
 import android.content.Context
 import androidx.annotation.VisibleForTesting
+import com.pixelisland.app.model.CalendarInfo
 import com.pixelisland.app.model.CallInfo
 import com.pixelisland.app.model.HeadphonesInfo
 import com.pixelisland.app.model.IslandAppearance
@@ -14,9 +15,12 @@ import com.pixelisland.app.model.MediaInfo
 import com.pixelisland.app.model.NavigationInfo
 import com.pixelisland.app.model.NotificationInfo
 import com.pixelisland.app.model.PowerSource
+import com.pixelisland.app.model.ReminderInfo
 import com.pixelisland.app.model.RingerMode
 import com.pixelisland.app.model.TorchInfo
 import com.pixelisland.app.model.moved
+import com.pixelisland.app.system.AlarmKind
+import com.pixelisland.app.system.ReminderNotifier
 import com.pixelisland.app.system.TimerAlarm
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -34,6 +38,8 @@ enum class OverlayLayer { ACCESSIBILITY, APPLICATION }
 object IslandRepository {
 
     const val MAX_FAVORITES = 5
+    const val MAX_TIMERS = ClockPart.MAX_TIMERS
+    const val TIMER_LABEL_LIMIT = ClockPart.LABEL_LIMIT
 
     private val store = IslandStore()
     private val media = MediaPart(store)
@@ -44,6 +50,7 @@ object IslandRepository {
     private val navigation = NavigationPart(store)
     private val notifications = NotificationsPart(store, live)
     private val clock = ClockPart(store)
+    private val plannedReminders = RemindersPart(store)
     private val samples = SamplesPart(store, live)
 
     val state: StateFlow<IslandState> = store.state.asStateFlow()
@@ -70,8 +77,17 @@ object IslandRepository {
         samples.load()
         notifications.load()
         _favorites.value = store.preferences.loadFavorites()
-        clock.load(TimerAlarm(context.applicationContext))
-        musicSleep.load(TimerAlarm(context.applicationContext))
+        val app = context.applicationContext
+        clock.load(TimerAlarm(app, AlarmKind.TIMER))
+        musicSleep.load(TimerAlarm(app, AlarmKind.MUSIC_SLEEP))
+        plannedReminders.load(TimerAlarm(app, AlarmKind.REMINDER), ReminderNotifier(app))
+    }
+
+    /** Telefon obudził aplikację o ustawionej porze. */
+    fun onAlarm(kind: AlarmKind) = when (kind) {
+        AlarmKind.TIMER -> clock.onAlarm()
+        AlarmKind.MUSIC_SLEEP -> musicSleep.onAlarm()
+        AlarmKind.REMINDER -> plannedReminders.onAlarm()
     }
 
     // --- Wyspa ---
@@ -159,13 +175,26 @@ object IslandRepository {
 
     // --- Minutnik i stoper ---
 
-    fun startTimer(durationMs: Long) = clock.startTimer(durationMs)
-    fun addToTimer(extraMs: Long) = clock.addToTimer(extraMs)
-    fun toggleTimer() = clock.toggleTimer()
-    fun stopTimer() = clock.stopTimer()
+    /** Bez podanego numeru polecenia dotyczą najważniejszego minutnika. */
+    fun startTimer(durationMs: Long, label: String = ""): Boolean = clock.startTimer(durationMs, label)
+    fun addToTimer(extraMs: Long, id: Int = store.current.timer.id) = clock.addToTimer(extraMs, id)
+    fun toggleTimer(id: Int = store.current.timer.id) = clock.toggleTimer(id)
+    fun stopTimer(id: Int = store.current.timer.id) = clock.stopTimer(id)
+    fun dismissFinishedTimers() = clock.dismissFinished()
     fun toggleStopwatch() = clock.toggleStopwatch()
     fun recordLap() = clock.recordLap()
     fun resetStopwatch() = clock.resetStopwatch()
+
+    // --- Przypomnienia i kalendarz ---
+
+    val reminders: StateFlow<List<ReminderInfo>> = plannedReminders.planned.asStateFlow()
+
+    fun startReminder() = plannedReminders.startWriting()
+    fun addReminder(text: String, at: Long): Boolean = plannedReminders.add(text, at)
+    fun confirmReminder() = plannedReminders.confirmOnIsland()
+    fun removeReminder(id: Int) = plannedReminders.remove(id)
+
+    fun setCalendar(info: CalendarInfo) = store.update { it.copy(calendar = info) }
 
     // --- Ustawienia ---
 
