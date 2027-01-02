@@ -25,17 +25,23 @@ sealed class IslandMode(val key: String) {
         get() = if (this is Notification) "notification" else key
 }
 
-/** Trwające aktywności, od najważniejszej. */
-fun IslandState.activities(): List<IslandActivity> = buildList {
-    if (call.isOngoing) add(IslandActivity.CALL)
-    if (navigation.isActive) add(IslandActivity.NAVIGATION)
-    if (live?.isPromoted == true) add(IslandActivity.LIVE)
-    if (media.isActive && media.isPlaying) add(IslandActivity.MEDIA)
-    if (timer.isActive) add(IslandActivity.TIMER)
-    if (stopwatch.isActive) add(IslandActivity.STOPWATCH)
-    if (live?.isPromoted == false) add(IslandActivity.LIVE)
-    if (torch.isOn && options.torch) add(IslandActivity.TORCH)
+/**
+ * Kolejność ważności trwających funkcji, od najważniejszej, i warunek, kiedy każda z nich trwa.
+ * Aktywność na żywo ma dwa miejsca: dostawa jest ważniejsza od muzyki, a zwykłe pobieranie pliku mniej ważne.
+ */
+enum class IslandRank(val activity: IslandActivity, val isActive: (IslandState) -> Boolean) {
+    CALL(IslandActivity.CALL, { it.call.isOngoing }),
+    NAVIGATION(IslandActivity.NAVIGATION, { it.navigation.isActive }),
+    LIVE(IslandActivity.LIVE, { it.live?.isPromoted == true }),
+    MEDIA(IslandActivity.MEDIA, { it.media.isActive && it.media.isPlaying }),
+    TIMER(IslandActivity.TIMER, { it.timer.isActive }),
+    STOPWATCH(IslandActivity.STOPWATCH, { it.stopwatch.isActive }),
+    DOWNLOAD(IslandActivity.LIVE, { it.live?.isPromoted == false }),
+    TORCH(IslandActivity.TORCH, { it.torch.isOn && it.options.torch }),
 }
+
+/** Trwające aktywności, od najważniejszej. */
+fun IslandState.activities(): List<IslandActivity> = IslandRank.entries.filter { it.isActive(this) }.map { it.activity }
 
 /** Aktywność w kółku obok zwiniętej wyspy. */
 fun IslandState.secondActivity(): IslandActivity? =
