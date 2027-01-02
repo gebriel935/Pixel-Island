@@ -380,11 +380,13 @@ adb shell input keyevent KEYCODE_HOME; sleep 1; send message; sleep 2; shot dyme
 echo "ważność przed: $(channel_importance)"
 adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 4
 adb shell input tap $((W * 3 / 8)) $((H - $(px 60))); sleep 3
-tap_text "Ukryj systemowe dymki" || adb shell input tap $((W / 2)) "$(px 470)"
-sleep 1; shot dymki-wyjasnienie
-tap_text "Dalej"; sleep 3; shot dymki-pytanie-systemu
-tap_text "Allow|ALLOW|Zezwól|OK"; sleep 3; shot dymki-wlaczone
-echo "zgoda: $(adb shell dumpsys companiondevice | grep -i pixelisland | head -2)"
+tap_text "Ukryj systemowe dymki"; shot dymki-wyjasnienie
+tap_text "Dalej"; shot dymki-zgoda-bluetooth
+tap_text "Allow|ALLOW"; shot dymki-urzadzenia
+adb shell input keyevent KEYCODE_BACK; sleep 1
+# Emulator nie ma sparowanych urządzeń, więc połączenie dodajemy z powłoki. Samo pytanie systemu trzeba sprawdzić na telefonie.
+adb shell cmd companiondevice associate 0 $PKG 00:11:22:33:44:55; sleep 2
+tap_text "Ukryj systemowe dymki"; shot dymki-wlaczone
 adb shell input keyevent KEYCODE_HOME; sleep 1
 send message; sleep 9; send clear; sleep 3
 echo "ważność po: $(channel_importance)"
@@ -392,7 +394,7 @@ adb logcat -d -s PixelIsland | grep -iE "dymk" | tail -6
 check "dymek jest wyłączony, a dźwięk zostaje" "[ \"\$(channel_importance)\" = 3 ]"
 send message; sleep 2; shot dymek-po; echo "okno dymku po: $(headsup)"
 check "wyspa nadal pokazuje powiadomienie" "is_wide"
-sleep 6; send clear; sleep 2; shot kropka
+sleep 6; shot kropka; send clear; sleep 2
 adb shell am start -W -n $PKG/.MainActivity >/dev/null; sleep 3
 tap_text "Ukryj systemowe dymki"; sleep 2; shot historia
 echo "ważność po wyłączeniu: $(channel_importance)"

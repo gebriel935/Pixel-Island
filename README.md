@@ -77,7 +77,7 @@ Nowa funkcja to zwykle: pole w `IslandState`, miejsce w `IslandRank`, część w
 ## Znane ograniczenia
 
 - Gdy rozmowa jest odłożona, Android ukrywa też nowe wiadomości w tej samej rozmowie. Wszystkie wracają razem po wybranym czasie.
-- Systemowe dymki ukrywa opcja „Ukryj systemowe dymki” (Android 13+). Pierwszy dymek z każdej aplikacji może się jeszcze pokazać, a opcję trzeba wyłączyć przed odinstalowaniem, żeby dymki wróciły.
+- Systemowe dymki ukrywa opcja „Ukryj systemowe dymki” (Android 13+, potrzebne jest dowolne sparowane urządzenie Bluetooth). Pierwszy dymek z każdej aplikacji może się jeszcze pokazać, a opcję trzeba wyłączyć przed odinstalowaniem, żeby dymki wróciły.
 - Przyciski wyciszenia i głośnika w rozmowie ma tylko systemowa aplikacja Telefon.
 - Bateria słuchawek pojawia się tylko, gdy słuchawki i system ją udostępniają.
 - Sprawdzone urządzenia: zob. [DEVICE_TESTING.md](DEVICE_TESTING.md).

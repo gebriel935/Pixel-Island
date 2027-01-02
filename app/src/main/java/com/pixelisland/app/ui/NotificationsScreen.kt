@@ -1,5 +1,6 @@
 package com.pixelisland.app.ui
 
+import android.Manifest
 import android.os.Build
 import android.text.format.DateUtils
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -19,7 +20,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -167,48 +170,91 @@ private fun NotificationSwitches(options: IslandOptions) {
     SettingsGroup(rows)
 }
 
-/** Przełącznik dymków. Przy pierwszym włączeniu tłumaczy, o co zapyta Android, i pokazuje jego pytanie. */
+/** Przełącznik dymków. Przy pierwszym włączeniu tłumaczy, o co zapyta Android, i prowadzi przez wybór urządzenia. */
 @Composable
 private fun rememberPopupSwitch(): (Boolean) -> Unit {
     val context = LocalContext.current
-    var explaining by remember { mutableStateOf(false) }
+    var step by remember { mutableStateOf<PopupStep?>(null) }
     val askSystem = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {}
+    val askNearby = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        step = if (granted) PopupStep.DEVICES else null
+    }
 
     fun turn(on: Boolean) {
         IslandRepository.updateOptions { it.copy(hideSystemPopups = on) }
         MediaNotificationListener.instance?.syncPopups()
     }
 
-    if (explaining) {
-        AlertDialog(
-            onDismissRequest = { explaining = false },
+    when (step) {
+        PopupStep.EXPLAIN -> AlertDialog(
+            onDismissRequest = { step = null },
             title = { Text("Dymki tylko na wyspie") },
             text = {
                 Text(
-                    "Pixel Island wyłączy „Wyświetlaj na ekranie” w ustawieniach powiadomień innych aplikacji. " +
+                    "Android pozwala na to tylko aplikacjom połączonym z urządzeniem Bluetooth, na przykład ze " +
+                        "słuchawkami albo zegarkiem. Wybierzesz jedno ze sparowanych i potwierdzisz to w pytaniu systemu. " +
+                        "Nie musi być włączone.\n\n" +
+                        "Pixel Island wyłączy potem „Wyświetlaj na ekranie” w powiadomieniach innych aplikacji. " +
                         "Dźwięk, wibracja i lista powiadomień zostają, a rozmowy i budziki się nie zmieniają. " +
                         "Pierwszy dymek z każdej aplikacji może się jeszcze pokazać.\n\n" +
-                        "Android pozwala na to tylko aplikacjom z „urządzeniem towarzyszącym”, więc zaraz o nie zapyta. " +
-                        "Pixel Island nie łączy się przy tym z żadnym urządzeniem.\n\n" +
                         "Zanim odinstalujesz Pixel Island, wyłącz ten przełącznik, żeby dymki wróciły.",
                 )
             },
             confirmButton = {
                 TextButton(onClick = {
-                    explaining = false
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        PopupConsent.request(
-                            context,
-                            onAsk = { askSystem.launch(IntentSenderRequest.Builder(it).build()) },
-                            onResult = { granted -> if (granted) turn(true) },
-                        )
-                    }
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) askNearby.launch(Manifest.permission.BLUETOOTH_CONNECT)
                 }) { Text("Dalej") }
             },
-            dismissButton = { TextButton(onClick = { explaining = false }) { Text("Nie teraz") } },
+            dismissButton = { TextButton(onClick = { step = null }) { Text("Nie teraz") } },
         )
+
+        PopupStep.DEVICES -> DeviceDialog(
+            onDismiss = { step = null },
+            onChoose = { device ->
+                step = null
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    PopupConsent.request(
+                        context, device,
+                        onAsk = { askSystem.launch(IntentSenderRequest.Builder(it).build()) },
+                        onResult = { granted -> if (granted) turn(true) },
+                    )
+                }
+            },
+        )
+
+        null -> Unit
     }
-    return { on -> if (on && !PopupConsent.isGranted(context)) explaining = true else turn(on) }
+    return { on -> if (on && !PopupConsent.isGranted(context)) step = PopupStep.EXPLAIN else turn(on) }
+}
+
+private enum class PopupStep { EXPLAIN, DEVICES }
+
+@Composable
+private fun DeviceDialog(onDismiss: () -> Unit, onChoose: (PopupConsent.Device) -> Unit) {
+    val context = LocalContext.current
+    val devices = remember { PopupConsent.pairedDevices(context) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (devices.isEmpty()) "Brak sparowanych urządzeń" else "Wybierz urządzenie") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (devices.isEmpty()) {
+                    Text(
+                        "Włącz Bluetooth i sparuj dowolne urządzenie. Bez niego dymki można wyłączyć ręcznie: przytrzymaj " +
+                            "powiadomienie na liście, otwórz jego ustawienia i wyłącz „Wyświetlaj na ekranie”.",
+                    )
+                }
+                devices.forEach { device ->
+                    Text(
+                        device.name,
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.fillMaxWidth().clickable { onChoose(device) }.padding(vertical = 14.dp),
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Zamknij") } },
+    )
 }
 
 @Composable

@@ -1,10 +1,13 @@
 package com.pixelisland.app.system
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.bluetooth.BluetoothManager
 import android.companion.AssociationInfo
 import android.companion.AssociationRequest
+import android.companion.BluetoothDeviceFilter
 import android.companion.CompanionDeviceManager
 import android.content.Context
 import android.content.IntentSender
@@ -39,7 +42,7 @@ class PopupSilencer(private val service: NotificationListenerService) {
     }
 
     fun onPosted(sbn: StatusBarNotification, rankingMap: NotificationListenerService.RankingMap?) {
-        if (!enabled || sbn.user != Process.myUserHandle() || sbn.packageName == service.packageName) return
+        if (!enabled || sbn.user != Process.myUserHandle() || sbn.packageName in UNTOUCHED) return
         val ranking = NotificationListenerService.Ranking()
         if (rankingMap?.getRanking(sbn.key, ranking) != true) return
         val channel = ranking.channel ?: return
@@ -96,16 +99,19 @@ class PopupSilencer(private val service: NotificationListenerService) {
 
     private companion object {
         const val SEPARATOR = "\n"
+        val UNTOUCHED = setOf("com.pixelisland.app", "android", "com.android.systemui")
         const val QUIETED = IslandPreferences.KEY_QUIETED_CHANNELS
         const val KEPT = IslandPreferences.KEY_KEPT_CHANNELS
     }
 }
 
 /**
- * Android pozwala zmieniać kanały innych aplikacji tylko tym, które mają „urządzenie towarzyszące”. Zakładamy wpis
- * bez prawdziwego urządzenia i zawsze z pytaniem systemu, żeby użytkownik sam to potwierdził.
+ * Android pozwala zmieniać kanały innych aplikacji tylko tym, które użytkownik połączył z „urządzeniem towarzyszącym”.
+ * Wybiera je sam spośród sparowanych (np. słuchawki, których baterię i tak pokazuje wyspa), a system prosi o zgodę.
  */
 object PopupConsent {
+
+    class Device(val name: String, val address: String)
 
     val isSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
 
@@ -117,14 +123,24 @@ object PopupConsent {
             false
         }
 
+    /** Sparowane urządzenia Bluetooth. Wymaga zgody na urządzenia w pobliżu. */
+    @SuppressLint("MissingPermission")
+    fun pairedDevices(context: Context): List<Device> = try {
+        context.getSystemService(BluetoothManager::class.java)?.adapter?.bondedDevices.orEmpty()
+            .map { Device(it.name ?: it.address, it.address) }
+            .sortedBy { it.name.lowercase() }
+    } catch (e: SecurityException) {
+        Log.w(TAG, "Brak zgody na urządzenia w pobliżu", e)
+        emptyList()
+    }
+
     /** @param onAsk pytanie systemu do pokazania; [onResult] mówi, czy zgoda jest */
     @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-    fun request(context: Context, onAsk: (IntentSender) -> Unit, onResult: (Boolean) -> Unit) {
+    fun request(context: Context, device: Device, onAsk: (IntentSender) -> Unit, onResult: (Boolean) -> Unit) {
         val manager = manager(context) ?: return onResult(false)
         val request = AssociationRequest.Builder()
-            .setSelfManaged(true)
-            .setDisplayName("Pixel Island")
-            .setForceConfirmation(true)
+            .addDeviceFilter(BluetoothDeviceFilter.Builder().setAddress(device.address).build())
+            .setSingleDevice(true)
             .build()
         val callback = object : CompanionDeviceManager.Callback() {
             override fun onAssociationPending(intentSender: IntentSender) = onAsk(intentSender)
