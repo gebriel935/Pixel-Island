@@ -96,12 +96,13 @@ check "dotknięcie obok zamyka panel" "wait_for is_collapsed 5"
 echo "== Dotyk obok wyspy trafia do systemu"
 shade_open() { adb shell dumpsys window | grep mCurrentFocus | grep -q NotificationShade; }
 # Tuż po starcie emulator potrafi zgubić gest, więc próbujemy do trzech razy i mówimy o tym w logu.
+SHADE=0
 for attempt in 1 2 3; do
   adb shell input swipe $((W / 6)) 5 $((W / 6)) $((H / 2)) 400
-  wait_for shade_open 8 && break
+  wait_for shade_open 8 && { SHADE=1; break; }
   echo "-- próba $attempt: pasek się nie rozwinął, na wierzchu $(adb shell dumpsys window | grep mCurrentFocus)"
 done
-check "pasek stanu nadal da się rozwinąć" "shade_open"
+check "pasek stanu nadal da się rozwinąć" "[ $SHADE = 1 ]"
 adb shell cmd statusbar collapse; sleep 2
 
 echo "== Wiadomość"
